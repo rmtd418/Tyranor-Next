@@ -207,7 +207,30 @@
             android:name=".MainActivity"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden"
             android:enableOnBackInvokedCallback="true"
-            android:exported="true" />
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.galpkg" />
+                <data android:pathPattern=".*\\..*\\.galpkg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.galpkg" />
+                <data android:pathPattern=".*\\..*\\.galpkg" />
+            </intent-filter>
+        </activity>
         <!--
           启动器图标通过 activity-alias 切换（Android 不支持运行时直接替换 manifest 图标）：
           应用设置「经典应用图标」开启时启用 LauncherClassic、禁用 LauncherDefault，关闭时反之。

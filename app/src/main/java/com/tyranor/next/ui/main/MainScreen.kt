@@ -115,6 +115,10 @@ import com.tyranor.next.ui.game.GameScreen
 import com.tyranor.next.ui.home.HomeScreen
 import com.tyranor.next.ui.tools.ToolsScreen
 import com.tyranor.next.ui.settings.SettingsScreen
+import com.tyranor.next.ui.discover.CatalogUpdateDialog
+import com.tyranor.next.ui.discover.DiscoverScreen
+import com.tyranor.next.ui.discover.DiscoverViewModel
+import com.tyranor.next.core.pkg.PendingPkgImportBus
 import com.tyranor.next.ui.common.CoachAnchor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +159,7 @@ private val tabItems = listOf(
   Tab(R.string.nav_engine, R.drawable.ic_module),
   Tab(R.string.nav_tools, R.drawable.ic_nav_tools),
   Tab(R.string.nav_settings, R.drawable.ic_settings),
+  Tab(R.string.nav_discover, R.drawable.ic_discover),
 )
 
 /** 托管五个主标签页及根 Miuix 浮层；透明且零 inset 的宿主让菜单遮罩覆盖底栏。 */
@@ -191,6 +196,7 @@ fun MainScreen(
   val requestedIndex = coachPage?.coerceIn(tabItems.indices) ?: selectedIndex
   val activeIndex = if (!homePageEnabled && requestedIndex == 0) 1 else requestedIndex
   val libraryViewModel: MainLibraryViewModel = viewModel()
+  val discoverViewModel: DiscoverViewModel = viewModel()
   // 只持有 State 对象、不在这里读值：库数据每次更新（扫描 / 封面 / 搜索）都只让真正读它的页面
   // （首页、游戏页、引擎页的存储概览）重组，不会把 MainScreen 与五个常驻标签页的调用点整片重跑
   // （冷启动第 2 帧约 40ms 的 recompose 尖刺就来自这里）。
@@ -214,6 +220,7 @@ fun MainScreen(
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     // 库刷新（含 xsys35 标题回写的前台补导入，见 MainLibraryViewModel.onForeground）
     libraryViewModel.onForeground()
+    discoverViewModel.onForeground()
     // 存档互通前台兜底：对已退出会话的待回写游戏补一次 Tyranor→标准同步
     // （引擎退出后 500ms 强杀、无回调，故在应用回到前台时补齐）。
     pendingSaveSync?.cancel()
@@ -335,6 +342,14 @@ fun MainScreen(
     if (index != selectedIndex) changeSelectedPage(selectedIndex, index)
   }
 
+  val pendingPkgUri by PendingPkgImportBus.pendingUri.collectAsStateWithLifecycle()
+  LaunchedEffect(pendingPkgUri) {
+    val uri = pendingPkgUri ?: return@LaunchedEffect
+    PendingPkgImportBus.consume()
+    selectedIndex = 5
+    discoverViewModel.handleIncomingUri(uri)
+  }
+
   val mainOverlayHost = remember { MainOverlayHost() }
 
   /** Validates tab requests, preserves ordinary-mode guards, and replays entrance only for hidden pages. */
@@ -450,6 +465,8 @@ fun MainScreen(
             libraryState = libraryState,
             gameCount = gameCount,
             libraryViewModel = libraryViewModel,
+            discoverViewModel = discoverViewModel,
+            onSelectGameTab = { selectPage(1) },
             onCoachAnchorChanged = onCoachAnchorChanged,
             overlay = overlayBackdrop,
             foldDesaturate = !homePageEnabled || homeStyle != AppSettingsStore.HOME_STYLE_WEB,
@@ -468,6 +485,8 @@ fun MainScreen(
           libraryState = libraryState,
           gameCount = gameCount,
           libraryViewModel = libraryViewModel,
+          discoverViewModel = discoverViewModel,
+          onSelectGameTab = { selectPage(1) },
           onCoachAnchorChanged = onCoachAnchorChanged,
           overlay = overlayBackdrop,
           foldDesaturate = !homePageEnabled || homeStyle != AppSettingsStore.HOME_STYLE_WEB,
@@ -569,6 +588,24 @@ fun MainScreen(
   globalLaunchError?.let { state ->
     LaunchErrorDialog(state = state, onDismiss = { globalLaunchError = null })
   }
+  DiscoverUpdateDialogSlot(
+    viewModel = discoverViewModel,
+    overlay = overlayBackdrop,
+  )
+}
+
+@Composable
+private fun DiscoverUpdateDialogSlot(
+  viewModel: DiscoverViewModel,
+  overlay: SheetBackdrop,
+) {
+  val discoverState by viewModel.uiState.collectAsStateWithLifecycle()
+  CompositionLocalProvider(LocalSheetBackdrop provides overlay) {
+    CatalogUpdateDialog(
+      decision = discoverState.updateDecision,
+      onDismissRecommended = viewModel::dismissRecommendedUpdate,
+    )
+  }
 }
 
 /**
@@ -658,6 +695,8 @@ private fun ColumnScope.MainTabPages(
   libraryState: State<MainLibraryUiState>,
   gameCount: () -> Int,
   libraryViewModel: MainLibraryViewModel,
+  discoverViewModel: DiscoverViewModel,
+  onSelectGameTab: () -> Unit,
   onCoachAnchorChanged: (Int, Rect) -> Unit,
   overlay: SheetBackdrop,
   foldDesaturate: Boolean,
@@ -741,6 +780,11 @@ private fun ColumnScope.MainTabPages(
                   Modifier.fillMaxSize(),
                   onCoachAnchorChanged = onCoachAnchorChanged,
                   isActive = pageActive,
+                )
+                5 -> DiscoverScreen(
+                  viewModel = discoverViewModel,
+                  onOpenInstalledGames = onSelectGameTab,
+                  modifier = Modifier.fillMaxSize(),
                 )
               }
             }

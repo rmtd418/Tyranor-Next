@@ -127,6 +127,7 @@ val hikarinagiClientId = configValue("HIKARINAGI_CLIENT_ID")
 val bangumiClientId = configValue("BANGUMI_CLIENT_ID")
 val bangumiClientSecret = configValue("BANGUMI_CLIENT_SECRET")
 val nextmoeClientId = configValue("NEXTMOE_CLIENT_ID")
+val catalogBaseUrl = configValue("TYRANOR_CATALOG_BASE_URL")
 // 桌面应用名（android:label）占位符：默认沿用 @string/app_name，可由 TYRANOR_APP_LABEL 注入
 // 字面量（隔离变体的应用改名，如 Tyranor PlayStatus），不改动上游 strings.xml
 val launcherLabel = configValue("TYRANOR_APP_LABEL").ifBlank { "@string/app_name" }
@@ -426,6 +427,7 @@ android {
         buildConfigField("String", "BANGUMI_CLIENT_ID", bangumiClientId.asBuildConfigString())
         buildConfigField("String", "BANGUMI_CLIENT_SECRET", bangumiClientSecret.asBuildConfigString())
         buildConfigField("String", "NEXTMOE_CLIENT_ID", nextmoeClientId.asBuildConfigString())
+        buildConfigField("String", "CATALOG_BASE_URL", catalogBaseUrl.asBuildConfigString())
         manifestPlaceholders["launcherLabel"] = launcherLabel
     }
 
@@ -671,5 +673,6 @@ dependencies {
   implementation(libs.backdrop)
   // 首启解压 assets/nativeplugins/<engine>.zip.xz（LZMA2，构建期由 CompressXzArchive 生成）
   implementation(libs.xz)
+  implementation(libs.commons.compress)
   implementation(project(":engine"))
 }

@@ -52,6 +52,7 @@ import com.tyranor.next.ui.main.leaveMainScreen
 import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.ui.common.PageTransitionBackground
 import com.tyranor.next.core.privacy.AppLockController
+import com.tyranor.next.core.pkg.PendingPkgImportBus
 import com.tyranor.next.ui.common.motion.skipDrawWhenHidden
 import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.ui.common.effectiveNavStyle
@@ -94,6 +95,12 @@ class MainActivity : FragmentActivity() {
     super.onConfigurationChanged(newConfig)
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    PendingPkgImportBus.offerFromIntent(intent)
+  }
+
   override fun onResume() {
     super.onResume()
     pageBackGuard.onResume()
@@ -124,6 +131,7 @@ class MainActivity : FragmentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    PendingPkgImportBus.offerFromIntent(intent)
     observeSaveSyncFeedback()
     systemThemeSync = SystemThemeSync(this)
     screenRotationSync = ScreenRotationSync(this)

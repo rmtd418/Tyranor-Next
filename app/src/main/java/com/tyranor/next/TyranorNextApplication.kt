@@ -30,6 +30,7 @@ import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.game.shortcut.orphanBackgroundCropsAtStartup
 import com.tyranor.next.core.game.shortcut.releaseBackgroundImage
 import com.tyranor.next.theme.BackgroundImageCache
+import com.tyranor.next.core.catalog.CatalogCoverCache
 import com.tyranor.next.ui.common.trimSharedVectorRasterCache
 import com.tyranor.next.core.settings.PrefsRenameMigration
 import com.tyranor.next.core.updater.BackgroundUpdateWorker
@@ -208,7 +209,7 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
         if (!AppSettingsStore.ONBOARDING_FEATURE_ENABLED ||
             AppSettingsStore.isOnboardingCompleted(this)
         ) {
-            BackgroundUpdateWorker.enqueue(this)
+            // MVP 版本更新已改为冷启动拉取 EdgeOne app-config.json，不再后台轮询 GitHub
         }
     }
 
@@ -216,6 +217,7 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         BackgroundImageCache.onTrimMemory(level)
+        CatalogCoverCache.trimMemory()
         trimSharedVectorRasterCache(level)
     }
 
