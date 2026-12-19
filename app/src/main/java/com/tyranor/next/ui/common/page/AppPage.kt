@@ -3,6 +3,8 @@ package com.tyranor.next.ui.common.page
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import com.tyranor.next.MainActivity
+import com.tyranor.next.ui.discover.DiscoverDetailScreen
 import com.tyranor.next.ui.settings.AboutAppActivity
 import com.tyranor.next.ui.settings.AboutAppScreen
 import com.tyranor.next.ui.settings.AppSettingsActivity
@@ -21,6 +23,9 @@ sealed interface AppPage {
 
     /** 「应用设置」：语言、色调、外观主题、圆角、自定义背景图、导航栏样式等全局设置。 */
     data object AppSettings : AppPage
+
+    /** 「游戏详情」：同窗口独立详情页（完整图文、截图画廊、相关推荐与网盘操作栏）。 */
+    data class DiscoverDetail(val gameId: String) : AppPage
 }
 
 /** 页面正文的唯一实现点：同窗口宿主与 Activity 外壳都从这里取正文。 */
@@ -29,6 +34,7 @@ fun AppPageContent(page: AppPage) {
     when (page) {
         AppPage.About -> AboutAppScreen()
         AppPage.AppSettings -> AppSettingsScreen()
+        is AppPage.DiscoverDetail -> DiscoverDetailScreen(gameId = page.gameId)
     }
 }
 
@@ -36,17 +42,24 @@ fun AppPageContent(page: AppPage) {
 internal fun AppPage.createIntent(context: Context): Intent = when (this) {
     AppPage.About -> AboutAppActivity.createIntent(context)
     AppPage.AppSettings -> AppSettingsActivity.createIntent(context)
+    is AppPage.DiscoverDetail -> Intent(context, MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
 }
 
 /** 栈保存到 `rememberSaveable` 用的稳定键：与页面一一对应，改名等同一次栈迁移。 */
 internal fun AppPage.stableKey(): String = when (this) {
     AppPage.About -> "about"
     AppPage.AppSettings -> "app_settings"
+    is AppPage.DiscoverDetail -> "discover_detail:$gameId"
 }
 
 /** [stableKey] 的反向映射；未知键（旧版本写过、已被删除的页面）返回 null，由宿主跳过。 */
-internal fun appPageFromKey(key: String): AppPage? = when (key) {
-    "about" -> AppPage.About
-    "app_settings" -> AppPage.AppSettings
+internal fun appPageFromKey(key: String): AppPage? = when {
+    key == "about" -> AppPage.About
+    key == "app_settings" -> AppPage.AppSettings
+    key.startsWith("discover_detail:") -> key.removePrefix("discover_detail:")
+        .takeIf { it.isNotBlank() }
+        ?.let(AppPage::DiscoverDetail)
     else -> null
 }

@@ -262,6 +262,7 @@ fun GameScreen(
     onAddManualGame: (ScanGame) -> Boolean,
     onCoachAnchorChanged: (Int, Rect) -> Unit = { _, _ -> },
     isActive: Boolean = true,
+    pendingInstallSlot: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val batchScrapeRunningMessage = stringResource(R.string.game_batch_scraping_running)
@@ -361,6 +362,7 @@ fun GameScreen(
             onSearchQueryChanged = onSearchQueryChanged,
             isActive = isActive,
             shelfBook = shelfBook,
+            pendingInstallSlot = pendingInstallSlot,
         )
 
         // ===== 点击游戏卡片：底部抽屉栏（启动相关动作与设置/存档/补丁入口）；「游戏盒」风格换成翻开的书 =====
@@ -447,6 +449,7 @@ private fun GameLibraryContent(
     onCoachAnchorChanged: (Int, Rect) -> Unit,
     isActive: Boolean,
     shelfBook: ShelfBookStage,
+    pendingInstallSlot: @Composable () -> Unit,
 ) {
     // 「添加游戏」分支流程：null=关闭；CHOICE=分支弹窗，PC/ANDROID=对应二级添加弹窗
     var addGameStep by rememberSaveable { mutableStateOf<AddGameStep?>(null) }
@@ -643,6 +646,9 @@ private fun GameLibraryContent(
                 }
             },
         )
+
+        // ===== 待安装 .p1ngame 区域（位于顶栏与库内容之间，空库时同样可见） =====
+        pendingInstallSlot()
 
         // ===== 内容区 =====
         Box(Modifier.fillMaxSize()) {

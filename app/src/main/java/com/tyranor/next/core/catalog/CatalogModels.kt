@@ -39,6 +39,8 @@ data class CatalogDictionaries(
 
     fun tagName(slug: String): String = tagMap[slug]?.name ?: slug
 
+    fun tagGroup(slug: String): String = tagMap[slug]?.group.orEmpty()
+
     fun languageName(slug: String): String = languageMap[slug]?.name ?: slug
 }
 
@@ -51,6 +53,8 @@ data class CatalogGame(
     val en: String = "",
     val tagline: String,
     val category: String = "",
+    val platforms: List<String> = emptyList(),
+    val directInstall: Boolean = true,
     val coverUrl: String,
     val palette: CatalogPalette = CatalogPalette(),
     val size: String,
@@ -63,7 +67,6 @@ data class CatalogGame(
     val series: String = "",
     val version: String = "",
     val releaseYear: Int = 0,
-    val unzipCode: String,
     val sha256: String,
     val updatedAt: String,
     val links: List<CatalogLink>,
@@ -105,6 +108,8 @@ data class CatalogGameDetail(
     val id: String,
     val updatedAt: String,
     val highlights: List<String>,
+    val screenshots: List<String> = emptyList(),
+    val relatedIds: List<String> = emptyList(),
     val body: List<CatalogArticleBlock>,
 )
 
@@ -124,6 +129,12 @@ data class RemoteNoticeConfig(
     val enabled: Boolean,
     val title: String,
     val message: String,
+    val dismissible: Boolean = true,
+    val actionText: String = "",
+    val actionUrl: String = "",
+    val actionCode: String = "",
+    val minVersionCode: Int = 0,
+    val maxVersionCode: Int = 0,
 )
 
 data class RemoteAppConfig(
@@ -163,3 +174,13 @@ sealed interface UpdateDecision {
     data class Recommended(val config: RemoteUpdateConfig) : UpdateDecision
     data class Forced(val config: RemoteUpdateConfig) : UpdateDecision
 }
+
+sealed interface NoticeDecision {
+    data object None : NoticeDecision
+    data class Show(val config: RemoteNoticeConfig) : NoticeDecision
+}
+
+data class CatalogErrorState(
+    val code: CatalogErrorCode,
+    val httpStatus: Int = 0,
+)

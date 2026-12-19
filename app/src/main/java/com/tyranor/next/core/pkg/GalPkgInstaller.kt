@@ -22,11 +22,28 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * `.galpkg` 一键直装编排器：负责空间校验、7z 解压、`meta.json` 校验、覆盖保护与规范入库。
+ * `.p1ngame` 两段式直装编排器：负责暂存待安装、空间校验、手动输密 7z 解压、`meta.json` 校验、覆盖保护与规范入库。
  */
 internal object GalPkgInstaller {
     private const val SPACE_HEADROOM_BYTES = 512L * 1024L * 1024L
     private const val GAMES_FOLDER_REL = "TyranorNext/Games"
+    const val PENDING_DIR_NAME = "pending_p1ngame"
+
+    sealed interface StageResult {
+        data class Ready(val file: File, val copiedToPending: Boolean) : StageResult
+        data object UnsupportedExtension : StageResult
+        data class InsufficientSpace(val requiredBytes: Long, val availableBytes: Long) : StageResult
+        data object Failed : StageResult
+    }
+
+    fun resolvePendingDir(context: Context): File =
+        File(context.applicationContext.filesDir, PENDING_DIR_NAME)
+
+    fun listPendingStagedFiles(context: Context): List<File> {
+        val dir = resolvePendingDir(context)
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles()?.filter { it.isFile }.orEmpty()
+    }
 
     fun resolveGamesRoot(context: Context): File {
         val primary = PrimaryStorageRoot.resolve(context)
@@ -54,7 +71,6 @@ internal object GalPkgInstaller {
             return@withContext recordFailure(PkgInstallErrorCode.FILE_NOT_FOUND)
         }
         val password = overridePassword?.takeIf { it.isNotEmpty() }
-            ?: matchedGame?.unzipCode?.takeIf { it.isNotEmpty() }
             ?: return@withContext recordFailure(PkgInstallErrorCode.MISSING_PASSWORD)
 
         val gamesRoot = resolveGamesRoot(context)
@@ -143,6 +159,83 @@ internal object GalPkgInstaller {
         }
     }
 
+    /**
+     * 将外部传入的 `content://` 或 `file://` `.p1ngame` 安装包暂存为本地待安装文件：
+     * - 校验后缀为 `.p1ngame`（避免误导入 PC `.zip`）；
+     * - 优先解析真实本地路径直读，不重复拷贝；
+     * - 无法直读的 `content://` URI 拷贝进应用私有 `filesDir/pending_p1ngame/` 持久化待安装区。
+     */
+    suspend fun stageIncomingPackage(
+        context: Context,
+        uri: Uri,
+        displayName: String,
+    ): StageResult = withContext(Dispatchers.IO) {
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "file") {
+            val file = File(uri.path.orEmpty())
+            if (!file.name.lowercase().endsWith(GalPkgInboxScanner.PKG_EXTENSION)) {
+                return@withContext StageResult.UnsupportedExtension
+            }
+            return@withContext if (file.isFile && file.canRead()) {
+                StageResult.Ready(file, copiedToPending = false)
+            } else {
+                StageResult.Failed
+            }
+        }
+
+        val normalizedName = displayName.trim()
+        if (!normalizedName.lowercase().endsWith(GalPkgInboxScanner.PKG_EXTENSION)) {
+            return@withContext StageResult.UnsupportedExtension
+        }
+
+        val resolvedPath = GamePathUtils.resolveLocalPath(context, uri.toString())
+        if (!resolvedPath.isNullOrBlank()) {
+            val directFile = File(resolvedPath)
+            if (directFile.isFile && directFile.canRead() && directFile.name.lowercase().endsWith(GalPkgInboxScanner.PKG_EXTENSION)) {
+                return@withContext StageResult.Ready(directFile, copiedToPending = false)
+            }
+        }
+
+        val pendingDir = resolvePendingDir(context)
+        if (!pendingDir.exists() && !pendingDir.mkdirs()) {
+            return@withContext StageResult.Failed
+        }
+        val declaredSize = queryUriSizeBytes(context, uri)
+        if (declaredSize > 0L) {
+            val requiredSpace = declaredSize + SPACE_HEADROOM_BYTES
+            val availableSpace = queryAvailableBytes(pendingDir)
+            if (availableSpace in 0L until requiredSpace) {
+                return@withContext StageResult.InsufficientSpace(requiredSpace, availableSpace)
+            }
+        }
+
+        val stem = GalPkgInboxScanner.sanitizeFolderName(
+            normalizedName.removeSuffix(GalPkgInboxScanner.PKG_EXTENSION),
+        )
+        val safeTarget = File(pendingDir, "$stem${GalPkgInboxScanner.PKG_EXTENSION}")
+        val tmpTarget = File(pendingDir, ".$stem.${System.currentTimeMillis()}.tmp")
+        return@withContext try {
+            val copied = copyUriToFile(context, uri, tmpTarget)
+            if (!copied || tmpTarget.length() <= 0L) {
+                tmpTarget.delete()
+                StageResult.Failed
+            } else {
+                if (safeTarget.exists()) safeTarget.delete()
+                if (!tmpTarget.renameTo(safeTarget)) {
+                    tmpTarget.copyTo(safeTarget, overwrite = true)
+                    tmpTarget.delete()
+                }
+                StageResult.Ready(safeTarget, copiedToPending = true)
+            }
+        } catch (ce: CancellationException) {
+            tmpTarget.delete()
+            throw ce
+        } catch (_: Throwable) {
+            tmpTarget.delete()
+            StageResult.Failed
+        }
+    }
+
     suspend fun installFromContentUri(
         context: Context,
         uri: Uri,
@@ -181,7 +274,7 @@ internal object GalPkgInstaller {
             }
         }
 
-        val tempArchive = File(incomingDir, "incoming_${System.currentTimeMillis()}.galpkg")
+        val tempArchive = File(incomingDir, "incoming_${System.currentTimeMillis()}.p1ngame")
         try {
             val copied = copyUriToFile(context, uri, tempArchive)
             if (!copied || tempArchive.length() <= 0L) {

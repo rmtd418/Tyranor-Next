@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** 外部文件关联打开 `.galpkg` 的事件通道（通道 B）。 */
+/** 外部文件关联打开 `.p1ngame` 的事件通道（通道 B）。 */
 internal object PendingPkgImportBus {
     private val _pendingUri = MutableStateFlow<Uri?>(null)
     val pendingUri: StateFlow<Uri?> = _pendingUri.asStateFlow()

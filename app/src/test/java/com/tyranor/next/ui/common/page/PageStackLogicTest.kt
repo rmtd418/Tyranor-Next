@@ -222,5 +222,9 @@ class PageStackLogicTest {
         assertEquals(listOf(entry.id), restored.snapshot().map { it.id })
         assertEquals(listOf(AppPage.AppSettings), restored.snapshot().map { it.page })
         assertEquals(listOf(PageLayerState.RESUMED), restored.snapshot().map { it.state })
+
+        val detailPage = AppPage.DiscoverDetail("cat-radio")
+        assertTrue(isSameWindowPage(detailPage))
+        assertEquals(detailPage, appPageFromKey(detailPage.stableKey()))
     }
 }

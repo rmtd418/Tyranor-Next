@@ -38,7 +38,7 @@ class GalPkgExtractorTest {
         """.trimIndent()
         File(srcDir, "meta.json").writeText(metaJson, StandardCharsets.UTF_8)
 
-        val archiveFile = File(tempFolder.root, "pkg_test_real.galpkg")
+        val archiveFile = File(tempFolder.root, "pkg_test_real.p1ngame")
         val process = ProcessBuilder(
             sevenZa!!.absolutePath,
             "a",

@@ -115,9 +115,24 @@ import com.tyranor.next.ui.game.GameScreen
 import com.tyranor.next.ui.home.HomeScreen
 import com.tyranor.next.ui.tools.ToolsScreen
 import com.tyranor.next.ui.settings.SettingsScreen
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontWeight
+import com.tyranor.next.core.catalog.UpdateDecision
+import com.tyranor.next.ui.common.ByteFormats
+import com.tyranor.next.ui.discover.CatalogNoticeDialog
 import com.tyranor.next.ui.discover.CatalogUpdateDialog
 import com.tyranor.next.ui.discover.DiscoverScreen
+import com.tyranor.next.ui.discover.DiscoverToastKind
 import com.tyranor.next.ui.discover.DiscoverViewModel
+import com.tyranor.next.ui.discover.InboxCandidateCard
+import com.tyranor.next.ui.discover.PkgInstallDialogsHost
+import com.tyranor.next.ui.discover.ThemedSurfaceCard
 import com.tyranor.next.core.pkg.PendingPkgImportBus
 import com.tyranor.next.ui.common.CoachAnchor
 import kotlinx.coroutines.CancellationException
@@ -358,8 +373,9 @@ fun MainScreen(
   LaunchedEffect(pendingPkgUri) {
     val uri = pendingPkgUri ?: return@LaunchedEffect
     PendingPkgImportBus.consume()
-    selectedIndex = 5
-    discoverViewModel.handleIncomingUri(uri)
+    discoverViewModel.handleIncomingUri(uri) {
+      selectedIndex = 1
+    }
   }
 
   val mainOverlayHost = remember { MainOverlayHost() }
@@ -600,23 +616,117 @@ fun MainScreen(
   globalLaunchError?.let { state ->
     LaunchErrorDialog(state = state, onDismiss = { globalLaunchError = null })
   }
-  DiscoverUpdateDialogSlot(
+  DiscoverGlobalSlots(
     viewModel = discoverViewModel,
     overlay = overlayBackdrop,
+    onOpenInstalledGames = { selectPage(1) },
   )
 }
 
 @Composable
-private fun DiscoverUpdateDialogSlot(
+private fun DiscoverGlobalSlots(
   viewModel: DiscoverViewModel,
   overlay: SheetBackdrop,
+  onOpenInstalledGames: () -> Unit,
 ) {
+  val context = LocalContext.current
   val discoverState by viewModel.uiState.collectAsStateWithLifecycle()
+  val toastEvent = discoverState.toastEvent
+  LaunchedEffect(toastEvent?.id) {
+    val event = toastEvent ?: return@LaunchedEffect
+    val message = when (val kind = event.kind) {
+      is DiscoverToastKind.ScanDone -> context.getString(R.string.discover_import_scan_done, kind.count)
+      DiscoverToastKind.ScanEmpty -> context.getString(R.string.discover_import_scan_empty)
+      DiscoverToastKind.StagedToPending -> context.getString(R.string.discover_import_staged_toast)
+      DiscoverToastKind.UnsupportedExtension -> context.getString(R.string.discover_import_unsupported_ext)
+      is DiscoverToastKind.InsufficientSpace -> context.getString(
+        R.string.discover_pkg_err_space,
+        ByteFormats.formatBinarySize(kind.requiredBytes),
+        ByteFormats.formatBinarySize(kind.availableBytes),
+      )
+      DiscoverToastKind.StageFailed -> context.getString(R.string.discover_import_stage_failed)
+    }
+    AppNotice.makeText(context, message, Toast.LENGTH_SHORT).show()
+    viewModel.consumeToast(event.id)
+  }
   CompositionLocalProvider(LocalSheetBackdrop provides overlay) {
     CatalogUpdateDialog(
       decision = discoverState.updateDecision,
       onDismissRecommended = viewModel::dismissRecommendedUpdate,
     )
+    if (discoverState.updateDecision == UpdateDecision.UpToDate) {
+      CatalogNoticeDialog(
+        decision = discoverState.noticeDecision,
+        onDismissNotice = viewModel::dismissNotice,
+      )
+    }
+    PkgInstallDialogsHost(
+      state = discoverState,
+      viewModel = viewModel,
+      onOpenInstalledGames = onOpenInstalledGames,
+    )
+  }
+}
+
+@Composable
+private fun DiscoverPendingInstallSlot(
+  viewModel: DiscoverViewModel,
+) {
+  val discoverState by viewModel.uiState.collectAsStateWithLifecycle()
+  val candidates = discoverState.inboxCandidates
+  if (candidates.isEmpty()) return
+  var expanded by rememberSaveable { mutableStateOf(true) }
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp, vertical = 6.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    ThemedSurfaceCard(onClick = { expanded = !expanded }) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = stringResource(R.string.discover_pending_banner_title, candidates.size),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = stringResource(
+            if (expanded) R.string.discover_pending_collapse else R.string.discover_pending_expand,
+          ),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.Medium,
+          modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        )
+      }
+    }
+    if (expanded) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(max = 240.dp)
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        candidates.forEach { candidate ->
+          key(candidate.filePath) {
+            InboxCandidateCard(
+              candidate = candidate,
+              onInstall = { viewModel.installCandidate(candidate) },
+            )
+          }
+        }
+      }
+    }
   }
 }
 
@@ -777,6 +887,7 @@ private fun ColumnScope.MainTabPages(
                   onAddManualGame = libraryViewModel::addManualGame,
                   onCoachAnchorChanged = onCoachAnchorChanged,
                   isActive = pageActive,
+                  pendingInstallSlot = { DiscoverPendingInstallSlot(viewModel = discoverViewModel) },
                 )
                 2 -> EngineScreen(
                   Modifier.fillMaxSize(),

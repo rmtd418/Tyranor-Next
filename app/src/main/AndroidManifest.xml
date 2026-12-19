@@ -216,8 +216,8 @@
                 <data android:scheme="file" />
                 <data android:scheme="content" />
                 <data android:host="*" />
-                <data android:pathPattern=".*\\.galpkg" />
-                <data android:pathPattern=".*\\..*\\.galpkg" />
+                <data android:pathPattern=".*\\.p1ngame" />
+                <data android:pathPattern=".*\\..*\\.p1ngame" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -227,8 +227,8 @@
                 <data android:scheme="content" />
                 <data android:host="*" />
                 <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.galpkg" />
-                <data android:pathPattern=".*\\..*\\.galpkg" />
+                <data android:pathPattern=".*\\.p1ngame" />
+                <data android:pathPattern=".*\\..*\\.p1ngame" />
             </intent-filter>
         </activity>
         <!--

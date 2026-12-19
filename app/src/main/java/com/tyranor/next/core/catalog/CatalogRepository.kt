@@ -158,6 +158,19 @@ internal object CatalogRepository {
         return UpdateDecision.UpToDate
     }
 
+    fun evaluateNotice(
+        currentVersionCode: Int,
+        notice: RemoteNoticeConfig,
+        dismissedNoticeId: String,
+    ): NoticeDecision {
+        if (!notice.enabled || notice.id.isBlank()) return NoticeDecision.None
+        if (notice.title.isBlank() && notice.message.isBlank()) return NoticeDecision.None
+        if (notice.minVersionCode > 0 && currentVersionCode < notice.minVersionCode) return NoticeDecision.None
+        if (notice.maxVersionCode > 0 && currentVersionCode > notice.maxVersionCode) return NoticeDecision.None
+        if (notice.dismissible && notice.id == dismissedNoticeId) return NoticeDecision.None
+        return NoticeDecision.Show(notice)
+    }
+
     fun parseCatalogJson(raw: String): CatalogPayload {
         val root = JSONObject(raw)
         val schemaVersion = root.optInt("schemaVersion", 1)
@@ -177,7 +190,9 @@ internal object CatalogRepository {
             val id = item.optString("id", "").trim()
             val title = item.optString("title", "").trim()
             val fileName = pkgObj.optString("fileName", item.optString("fileName", "")).trim()
-            if (id.isEmpty() || fileName.isEmpty() || title.isEmpty()) continue
+            if (id.isEmpty() || title.isEmpty()) continue
+            val directInstall = item.optBoolean("directInstall", fileName.isNotEmpty())
+            val platforms = item.optJSONArray("platforms").toStringList()
             val paletteObj = item.optJSONObject("palette")
             val palette = CatalogPalette(
                 bg = paletteObj?.optString("bg", "").orEmpty().trim(),
@@ -207,6 +222,8 @@ internal object CatalogRepository {
                     en = item.optString("en", "").trim(),
                     tagline = item.optString("tagline", "").trim(),
                     category = item.optString("category", "").trim(),
+                    platforms = platforms,
+                    directInstall = directInstall,
                     coverUrl = item.optString("coverUrl", "").trim(),
                     palette = palette,
                     size = pkgObj.optString("size", item.optString("size", "")).trim(),
@@ -219,7 +236,6 @@ internal object CatalogRepository {
                     series = item.optString("series", "").trim(),
                     version = item.optString("version", "").trim(),
                     releaseYear = item.optInt("releaseYear", 0),
-                    unzipCode = pkgObj.optString("unzipCode", item.optString("unzipCode", "")).trim(),
                     sha256 = pkgObj.optString("sha256", item.optString("sha256", "")).trim(),
                     updatedAt = item.optString("updatedAt", "").trim(),
                     links = links,
@@ -241,6 +257,8 @@ internal object CatalogRepository {
         val id = root.optString("id", "").trim()
         val updatedAt = root.optString("updatedAt", "").trim()
         val highlights = root.optJSONArray("highlights").toStringList()
+        val screenshots = root.optJSONArray("screenshots").toStringList()
+        val relatedIds = root.optJSONArray("relatedIds").toStringList()
         val bodyArr = root.optJSONArray("body") ?: JSONArray()
         val body = ArrayList<CatalogArticleBlock>(bodyArr.length())
         for (i in 0 until bodyArr.length()) {
@@ -271,6 +289,8 @@ internal object CatalogRepository {
             id = id,
             updatedAt = updatedAt,
             highlights = highlights,
+            screenshots = screenshots,
+            relatedIds = relatedIds,
             body = body,
         )
     }
@@ -303,6 +323,12 @@ internal object CatalogRepository {
             enabled = noticeObj.optBoolean("enabled", false),
             title = noticeObj.optString("title", "").trim(),
             message = noticeObj.optString("message", "").trim(),
+            dismissible = noticeObj.optBoolean("dismissible", true),
+            actionText = noticeObj.optString("actionText", "").trim(),
+            actionUrl = noticeObj.optString("actionUrl", "").trim(),
+            actionCode = noticeObj.optString("actionCode", "").trim(),
+            minVersionCode = noticeObj.optInt("minVersionCode", 0),
+            maxVersionCode = noticeObj.optInt("maxVersionCode", 0),
         )
         return RemoteAppConfig(
             schemaVersion = schemaVersion,

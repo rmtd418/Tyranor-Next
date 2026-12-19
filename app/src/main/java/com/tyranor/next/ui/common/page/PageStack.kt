@@ -22,6 +22,9 @@ import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
  */
 internal val SameWindowPages: Set<AppPage> = setOf(AppPage.About, AppPage.AppSettings)
 
+internal fun isSameWindowPage(page: AppPage): Boolean =
+    page in SameWindowPages || page is AppPage.DiscoverDetail
+
 /** 一层二级页的宿主生命周期目标：宿主把它应用到自己那份 [LifecycleRegistry]。 */
 internal enum class PageLayerState { RESUMED, STARTED, CREATED }
 

@@ -1,9 +1,17 @@
 package com.tyranor.next.ui.discover
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,17 +19,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.tyranor.next.BuildConfig
 import com.tyranor.next.R
-import com.tyranor.next.core.pkg.GalPkgInboxScanner
-import com.tyranor.next.theme.PageSecondaryTextColor
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppSearchField
 import com.tyranor.next.ui.common.ByteFormats
@@ -31,22 +38,19 @@ import com.tyranor.next.ui.common.MotionLinearProgressIndicator
 import com.tyranor.next.ui.common.notice.AppNotice
 
 @Composable
-internal fun DiscoverDialogsHost(
+internal fun DiscoverSheetsHost(
     state: DiscoverUiState,
     viewModel: DiscoverViewModel,
-    onOpenInstalledGames: () -> Unit,
+    onPickPackageFile: () -> Unit,
 ) {
-    val context = LocalContext.current
-
-    if (state.filterSheetVisible) {
-        DiscoverFilterSheet(
-            games = state.games,
-            dictionaries = state.dictionaries,
-            initialFilter = state.filter,
-            sort = state.sort,
-            searchQuery = state.searchQuery,
-            onApply = viewModel::applyFilter,
-            onDismiss = viewModel::closeFilterSheet,
+    if (state.importSheetVisible) {
+        DiscoverImportSheet(
+            onFullScan = viewModel::scanFullStorage,
+            onPickFile = {
+                viewModel.closeImportSheet()
+                onPickPackageFile()
+            },
+            onDismiss = viewModel::closeImportSheet,
         )
     }
 
@@ -57,21 +61,15 @@ internal fun DiscoverDialogsHost(
             onDismiss = viewModel::closeSortSheet,
         )
     }
+}
 
-    state.selectedDetailGame?.let { detailGame ->
-        val installed = GalPkgInboxScanner.sanitizeFolderName(detailGame.id) in state.installedFolders
-        DiscoverDetailSheet(
-            game = detailGame,
-            detail = state.selectedDetail,
-            detailLoading = state.detailLoading,
-            isInstalled = installed,
-            baseUrl = state.effectiveBaseUrl,
-            dictionaries = state.dictionaries,
-            onOpenInstalled = onOpenInstalledGames,
-            onApplyChipFilter = viewModel::applyChipFilterFromDetail,
-            onDismiss = viewModel::closeDetail,
-        )
-    }
+@Composable
+internal fun PkgInstallDialogsHost(
+    state: DiscoverUiState,
+    viewModel: DiscoverViewModel,
+    onOpenInstalledGames: () -> Unit,
+) {
+    val context = LocalContext.current
 
     val installingTitle = state.installingTitle
     if (installingTitle != null) {
@@ -236,7 +234,8 @@ internal fun DiscoverDialogsHost(
         )
     }
 
-    state.installFailureMessage?.let { failureMsg ->
+    state.installFailure?.let { failure ->
+        val failureMsg = failure.toMessage(context)
         AppAlertDialog(
             onDismissRequest = viewModel::dismissInstallFailure,
             title = {
@@ -258,14 +257,6 @@ internal fun DiscoverDialogsHost(
             ),
         )
     }
-
-    if (BuildConfig.DEBUG && state.sourceDialogVisible) {
-        SourceBaseUrlDialog(
-            initialUrl = state.overrideBaseUrl,
-            onSave = viewModel::saveSourceBaseUrl,
-            onDismiss = viewModel::closeSourceDialog,
-        )
-    }
 }
 
 @Composable
@@ -274,6 +265,8 @@ private fun ManualPasswordDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val clipboardEmptyMsg = stringResource(R.string.discover_password_clipboard_empty)
     var pwd by rememberSaveable(prompt.displayName) { mutableStateOf("") }
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -286,14 +279,49 @@ private fun ManualPasswordDialog(
                     text = stringResource(R.string.discover_password_dialog_desc, prompt.displayName),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                AppSearchField(
-                    query = pwd,
-                    onQueryChange = { pwd = it },
-                    onSearch = { if (pwd.isNotEmpty()) onConfirm(pwd) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    imeAction = ImeAction.Done,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppSearchField(
+                        query = pwd,
+                        onQueryChange = { pwd = it },
+                        onSearch = { if (pwd.isNotEmpty()) onConfirm(pwd) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        imeAction = ImeAction.Done,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .clickable {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val pasted = clipboard?.primaryClip
+                                    ?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)
+                                    ?.coerceToText(context)
+                                    ?.toString()
+                                    ?.trim()
+                                    .orEmpty()
+                                if (pasted.isNotEmpty()) {
+                                    pwd = pasted
+                                } else {
+                                    AppNotice.makeText(context, clipboardEmptyMsg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.discover_password_paste),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         },
         actions = listOf(
@@ -303,52 +331,6 @@ private fun ManualPasswordDialog(
                 enabled = pwd.isNotEmpty(),
                 closeBeforeClick = true,
                 onClick = { onConfirm(pwd) },
-            ),
-            DialogActionButton(
-                text = stringResource(R.string.common_cancel),
-                role = DialogActionRole.Cancel,
-                closeBeforeClick = true,
-                onClick = onDismiss,
-            ),
-        ),
-    )
-}
-
-@Composable
-private fun SourceBaseUrlDialog(
-    initialUrl: String,
-    onSave: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var urlInput by rememberSaveable(initialUrl) { mutableStateOf(initialUrl) }
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = stringResource(R.string.discover_source_dialog_title), style = MaterialTheme.typography.titleMedium)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.discover_source_dialog_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PageSecondaryTextColor,
-                )
-                AppSearchField(
-                    query = urlInput,
-                    onQueryChange = { urlInput = it },
-                    onSearch = { onSave(urlInput) },
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        actions = listOf(
-            DialogActionButton(
-                text = stringResource(R.string.common_confirm),
-                role = DialogActionRole.Primary,
-                closeBeforeClick = true,
-                onClick = { onSave(urlInput) },
             ),
             DialogActionButton(
                 text = stringResource(R.string.common_cancel),

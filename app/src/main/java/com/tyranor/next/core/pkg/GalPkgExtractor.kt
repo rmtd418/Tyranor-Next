@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets
 import javax.crypto.BadPaddingException
 
 /**
- * `.galpkg` 单层 7z（Store + AES-256 + `-mhe=on`）流式解压器。
+ * `.p1ngame` 单层 7z（Store + AES-256 + `-mhe=on`）流式解压器。
  */
 internal object GalPkgExtractor {
     private const val BUFFER_SIZE = 64 * 1024

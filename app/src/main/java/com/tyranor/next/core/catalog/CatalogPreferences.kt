@@ -19,6 +19,7 @@ internal object CatalogPreferences {
     private const val KEY_CACHED_CATALOG_JSON = "cached_catalog_json"
     private const val KEY_CACHED_CONFIG_JSON = "cached_config_json"
     private const val KEY_IGNORED_VERSION_CODE = "ignored_update_version_code"
+    private const val KEY_DISMISSED_NOTICE_ID = "dismissed_notice_id"
     private const val DETAIL_CACHE_DIR = "catalog_details"
     private const val MAX_DETAIL_CACHE_FILES = 200
 
@@ -90,6 +91,13 @@ internal object CatalogPreferences {
 
     fun setIgnoredVersionCode(context: Context, versionCode: Int) {
         prefs(context).edit { putInt(KEY_IGNORED_VERSION_CODE, versionCode) }
+    }
+
+    fun getDismissedNoticeId(context: Context): String =
+        prefs(context).getString(KEY_DISMISSED_NOTICE_ID, "").orEmpty()
+
+    fun setDismissedNoticeId(context: Context, noticeId: String) {
+        prefs(context).edit { putString(KEY_DISMISSED_NOTICE_ID, noticeId.trim()) }
     }
 
     private fun detailFile(context: Context, gameId: String): File {

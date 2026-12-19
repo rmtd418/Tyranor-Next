@@ -5,11 +5,33 @@ import com.tyranor.next.core.catalog.CatalogGame
 import java.io.File
 
 /**
- * 收件箱扫描器：在配置的网盘下载目录中扫描 `.galpkg` 安装包，过滤未下完半成品。
+ * 收件箱扫描器：支持目录快扫与全盘浅层快扫 `.p1ngame` 安装包，过滤未下完半成品。
  */
 internal object GalPkgInboxScanner {
-    const val PKG_EXTENSION = ".galpkg"
+    const val PKG_EXTENSION = ".p1ngame"
     private const val SETTLE_WINDOW_MS = 3000L
+    private const val FULL_SCAN_MAX_DEPTH = 6
+    private const val FULL_SCAN_MAX_DIRS = 2500
+
+    private val SKIPPED_TOP_DIRS = setOf(
+        "dcim",
+        "pictures",
+        "movies",
+        "music",
+        "tencent",
+        "alarms",
+        "notifications",
+        "ringtones",
+        "podcasts",
+        "audiobooks",
+        "lost.dir",
+    )
+
+    private val SKIPPED_ANDROID_SUBDIRS = setOf(
+        "data",
+        "obb",
+        "media",
+    )
 
     private val TEMP_SUFFIXES = setOf(
         ".tmp",
@@ -28,8 +50,12 @@ internal object GalPkgInboxScanner {
     ): List<InboxCandidate> {
         val seenPaths = HashSet<String>()
         val candidates = ArrayList<InboxCandidate>()
-        val gamesByFileName = catalogGames.associateBy { it.fileName.lowercase() }
-        val gamesByPkgId = catalogGames.associateBy { it.pkgId.lowercase() }
+        val gamesByFileName = catalogGames
+            .filter { it.directInstall && it.fileName.isNotBlank() }
+            .associateBy { it.fileName.lowercase() }
+        val gamesByPkgId = catalogGames
+            .filter { it.directInstall && it.pkgId.isNotBlank() }
+            .associateBy { it.pkgId.lowercase() }
 
         for (dir in directories) {
             if (!dir.isDirectory) continue
@@ -47,6 +73,59 @@ internal object GalPkgInboxScanner {
                 }
             }
         }
+        return candidates.sortedByDescending { it.lastModifiedMs }
+    }
+
+    /**
+     * 全盘快扫主存储中的 `.p1ngame` 安装包（第 2 层找包）：
+     * 跳过系统受限目录、隐藏目录、相册与音视频目录，避免无意义的权限报错与卡顿。
+     */
+    fun scanFullStorage(
+        primaryRoot: File,
+        catalogGames: List<CatalogGame>,
+        installedFolders: Set<String>,
+        extraFiles: List<File> = emptyList(),
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<InboxCandidate> {
+        val seenPaths = HashSet<String>()
+        val candidates = ArrayList<InboxCandidate>()
+        val gamesByFileName = catalogGames
+            .filter { it.directInstall && it.fileName.isNotBlank() }
+            .associateBy { it.fileName.lowercase() }
+        val gamesByPkgId = catalogGames
+            .filter { it.directInstall && it.pkgId.isNotBlank() }
+            .associateBy { it.pkgId.lowercase() }
+
+        for (file in extraFiles) {
+            if (file.isFile) {
+                collectFile(file, seenPaths, gamesByFileName, gamesByPkgId, installedFolders, nowMs, candidates)
+            }
+        }
+
+        if (primaryRoot.isDirectory) {
+            val queue = ArrayDeque<Pair<File, Int>>()
+            queue.add(primaryRoot to 0)
+            var visitedDirs = 0
+            while (queue.isNotEmpty() && visitedDirs < FULL_SCAN_MAX_DIRS) {
+                val (dir, depth) = queue.removeFirst()
+                visitedDirs++
+                val entries = dir.listFiles() ?: continue
+                for (entry in entries) {
+                    val name = entry.name
+                    if (name.startsWith(".")) continue
+                    if (entry.isFile) {
+                        collectFile(entry, seenPaths, gamesByFileName, gamesByPkgId, installedFolders, nowMs, candidates)
+                    } else if (entry.isDirectory && depth < FULL_SCAN_MAX_DEPTH) {
+                        val lower = name.lowercase()
+                        if (depth == 0 && lower in SKIPPED_TOP_DIRS) continue
+                        if (depth == 1 && dir.name.equals("android", ignoreCase = true) && lower in SKIPPED_ANDROID_SUBDIRS) continue
+                        if (lower == ".cache" || lower == "cache") continue
+                        queue.add(entry to (depth + 1))
+                    }
+                }
+            }
+        }
+
         return candidates.sortedByDescending { it.lastModifiedMs }
     }
 

@@ -24,6 +24,8 @@ class CatalogRepositoryTest {
                   "en": "NEKOMATA RADIO",
                   "tagline": "凌晨两点的电台",
                   "category": "indie",
+                  "platforms": ["PC", "Mobile"],
+                  "directInstall": true,
                   "tags": ["music", "puzzle"],
                   "aliases": ["cat radio"],
                   "language": ["zh-cn"],
@@ -36,17 +38,25 @@ class CatalogRepositoryTest {
                   "palette": { "bg": "#0C2A44", "a": "#2FE4FF", "b": "#8B5CFF", "c": "#FFE45C" },
                   "pkg": {
                     "pkgId": "pkg_cat_radio",
-                    "fileName": "pkg_cat_radio.galpkg",
+                    "fileName": "pkg_cat_radio.p1ngame",
                     "size": "1.4 GB",
                     "sizeBytes": 1503238554,
                     "engine": "KRKR",
-                    "unzipCode": "yuxia",
                     "sha256": "abc123"
                   },
                   "links": [
                     { "provider": "quark", "url": "https://pan.quark.cn/s/demo", "code": "CT6Q", "status": "active" },
                     { "provider": "baidu", "url": "https://pan.baidu.com/s/demo", "code": "CT4K", "status": "invalid" }
                   ]
+                },
+                {
+                  "id": "star-courier",
+                  "title": "星海邮差",
+                  "platforms": ["PC", "Switch"],
+                  "directInstall": false,
+                  "coverUrl": "/covers/app/star-courier.webp?v=2026-12-15",
+                  "pkg": { "pkgId": "", "fileName": "", "size": "6.3 GB", "sizeBytes": 6764573491, "engine": "", "sha256": "" },
+                  "links": []
                 }
               ]
             }
@@ -59,11 +69,19 @@ class CatalogRepositoryTest {
         assertEquals("音乐", payload.dictionaries.tagName("music"))
         assertEquals("简体中文", payload.dictionaries.languageName("zh-cn"))
         assertEquals("puzzle", payload.dictionaries.tagName("puzzle"))
-        assertEquals(1, payload.games.size)
+        assertEquals(2, payload.games.size)
         val game = payload.games.first()
         assertEquals("cat-radio", game.id)
-        assertEquals("pkg_cat_radio.galpkg", game.fileName)
+        assertEquals("pkg_cat_radio.p1ngame", game.fileName)
         assertEquals("KRKR", game.engine)
+        assertTrue(game.directInstall)
+        assertEquals(listOf("PC", "Mobile"), game.platforms)
+        assertEquals("play", payload.dictionaries.tagGroup("music"))
+        val cloudOnly = payload.games[1]
+        assertEquals("star-courier", cloudOnly.id)
+        assertTrue(!cloudOnly.directInstall)
+        assertEquals(listOf("PC", "Switch"), cloudOnly.platforms)
+        assertEquals("https://rmtd.cc/covers/app/star-courier.webp?v=2026-12-15", cloudOnly.resolveCoverUrl("https://rmtd.cc"))
         assertEquals("三花社", game.developer)
         assertEquals("电波物语", game.series)
         assertEquals(2026, game.releaseYear)
@@ -82,12 +100,11 @@ class CatalogRepositoryTest {
                 {
                   "id": "demo",
                   "pkgId": "pkg_demo",
-                  "fileName": "pkg_demo.galpkg",
+                  "fileName": "pkg_demo.p1ngame",
                   "title": "示例游戏",
                   "coverUrl": "/covers/demo.webp",
                   "sizeBytes": 1000,
                   "engine": "ONS",
-                  "unzipCode": "pwd",
                   "links": []
                 }
               ]
@@ -108,6 +125,8 @@ class CatalogRepositoryTest {
               "id": "cat-radio",
               "updatedAt": "2026-12-05",
               "highlights": ["全流程配音"],
+              "screenshots": ["/screens/app/cat-radio-0.webp?v=2026-12-05"],
+              "relatedIds": ["kite-tales", "star-courier"],
               "body": [
                 { "type": "heading", "text": "故事简介" },
                 { "type": "text", "text": "一段正文" },
@@ -122,6 +141,8 @@ class CatalogRepositoryTest {
         val detail = CatalogRepository.parseGameDetailJson(raw)
         assertEquals("cat-radio", detail.id)
         assertEquals(listOf("全流程配音"), detail.highlights)
+        assertEquals(listOf("/screens/app/cat-radio-0.webp?v=2026-12-05"), detail.screenshots)
+        assertEquals(listOf("kite-tales", "star-courier"), detail.relatedIds)
         assertEquals(5, detail.body.size)
         assertEquals(CatalogArticleBlock.Heading("故事简介"), detail.body[0])
         assertEquals(CatalogArticleBlock.Image("/images/cat-radio/01.webp", "界面"), detail.body[2])
@@ -143,7 +164,19 @@ class CatalogRepositoryTest {
                 "changelog": "优化体验",
                 "quarkUrl": "https://pan.quark.cn/s/app"
               },
-              "scanPaths": ["/sdcard/Quark/Download"]
+              "scanPaths": ["/sdcard/Quark/Download"],
+              "notice": {
+                "id": "2026-12-19-v21",
+                "enabled": true,
+                "title": "客户端公告",
+                "message": "请前往夸克网盘更新",
+                "dismissible": true,
+                "actionText": "前往夸克",
+                "actionUrl": "https://pan.quark.cn/s/demo",
+                "actionCode": "ABCD",
+                "minVersionCode": 100,
+                "maxVersionCode": 200
+              }
             }
         """.trimIndent()
 
@@ -154,6 +187,13 @@ class CatalogRepositoryTest {
         assertTrue(CatalogRepository.evaluateUpdate(1082000, cfg.update, 0) is UpdateDecision.Recommended)
         assertEquals(UpdateDecision.UpToDate, CatalogRepository.evaluateUpdate(1082000, cfg.update, 1083000))
         assertTrue(CatalogRepository.evaluateUpdate(1081000, cfg.update, 1083000) is UpdateDecision.Forced)
+        assertEquals("2026-12-19-v21", cfg.notice.id)
+        assertEquals("前往夸克", cfg.notice.actionText)
+        assertEquals("ABCD", cfg.notice.actionCode)
+        assertTrue(CatalogRepository.evaluateNotice(150, cfg.notice, "") is NoticeDecision.Show)
+        assertEquals(NoticeDecision.None, CatalogRepository.evaluateNotice(150, cfg.notice, "2026-12-19-v21"))
+        assertEquals(NoticeDecision.None, CatalogRepository.evaluateNotice(50, cfg.notice, ""))
+        assertEquals(NoticeDecision.None, CatalogRepository.evaluateNotice(250, cfg.notice, ""))
     }
 
     @Test

@@ -143,7 +143,7 @@ internal class PageStackHostState internal constructor(
      * 正在侧推时返回 true 但什么也不做（连点只启动一个）。
      */
     fun push(page: AppPage): Boolean {
-        if (page !in SameWindowPages) return false
+        if (!isSameWindowPage(page)) return false
         val entry = logic.push(page) ?: return true
         val scale = transitionScale()
         if (entries.isEmpty()) {
@@ -207,7 +207,7 @@ internal class PageStackHostState internal constructor(
     private fun restore(saved: SavedPageStack): List<PageStackEntry> {
         if (saved.ids.isEmpty()) return emptyList()
         val pages = saved.ids.zip(saved.keys).mapNotNull { (id, key) ->
-            appPageFromKey(key)?.takeIf { it in SameWindowPages }?.let { id to it }
+            appPageFromKey(key)?.takeIf(::isSameWindowPage)?.let { id to it }
         }
         logic.restore(pages)
         val restored = logic.snapshot()
