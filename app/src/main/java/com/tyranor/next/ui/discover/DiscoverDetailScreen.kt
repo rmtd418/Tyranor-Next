@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,24 +41,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tyranor.next.R
@@ -87,6 +94,7 @@ import com.tyranor.next.ui.common.MotionLinearProgressIndicator
 import com.tyranor.next.ui.common.notice.AppNotice
 import com.tyranor.next.ui.common.page.AppPage
 import com.tyranor.next.ui.common.page.rememberPagePush
+import com.tyranor.next.ui.common.sharedPainterResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -102,9 +110,10 @@ internal object DiscoverPageBridge {
 }
 
 /**
- * 游戏详情独立页 —— 严格对齐网站手机端 `/games/[slug]/` 布局顺序与信息结构：
- * Hero（居中海报 + 信息 + 芯片 + 标签 + 操作）→ 关于这款游戏 → 收录内容 → 画面预览（整幅竖排 16:9 + 灯箱）
- * → 使用说明（3 步）→ 资料速览（键值表）→ 获取资源面板（网盘切换 + 提取码/解压码卡片 + 主按钮）→ 你可能还想玩。
+ * 游戏详情独立页 —— 对齐网站手机端 `/games/[slug]/` 终版布局：
+ * 全宽沉浸海报 + 透明渐变融合 + 左对齐叠字 Hero → 关于这款游戏（含 list 列表块与底部 #标签）
+ * → 画面预览（整幅竖排 16:9 + 灯箱）→ 使用说明（3 步）→ 资料速览（按玩家关注度排序）
+ * → 获取资源面板（网盘切换 + 提取码/解压码卡片 + 主按钮）→ 你可能还想玩。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -125,6 +134,7 @@ internal fun DiscoverDetailScreen(gameId: String) {
     var detailLoading by remember(gameId) { mutableStateOf(true) }
     var detailFailed by remember(gameId) { mutableStateOf(false) }
     var retryToken by remember(gameId) { mutableIntStateOf(0) }
+    var bodySectionOffsetY by remember(gameId) { mutableIntStateOf(0) }
     var resourceSectionY by remember(gameId) { mutableIntStateOf(0) }
     var lightboxIndex by remember { mutableStateOf<Int?>(null) }
 
@@ -139,13 +149,14 @@ internal fun DiscoverDetailScreen(gameId: String) {
         }
     }
 
-    LaunchedEffect(gameId, game?.updatedAt, retryToken) {
+    LaunchedEffect(gameId, game?.updatedAt, game?.detailVersion, retryToken) {
         detailLoading = true
         detailFailed = false
         val result = CatalogRepository.fetchGameDetail(
             context = context,
             gameId = gameId,
             expectedUpdatedAt = game?.updatedAt.orEmpty(),
+            expectedDetailVersion = game?.detailVersion.orEmpty(),
         )
         when (result) {
             is DetailFetchResult.Success -> {
@@ -226,194 +237,196 @@ internal fun DiscoverDetailScreen(gameId: String) {
     }.distinct()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        val bgBmp = backdropBitmap
-        if (bgBmp != null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState),
+        ) {
+            // ===== 1. 全宽沉浸海报 Hero（透明渐变融进背景 + 左对齐信息）=====
+            val fallbackPrimary = MaterialTheme.colorScheme.primary
+            val palBg = remember(game.palette.bg, fallbackPrimary) {
+                runCatching { Color(android.graphics.Color.parseColor(game.palette.bg)) }
+                    .getOrDefault(fallbackPrimary.copy(alpha = 0.72f))
+            }
+            val palA = remember(game.palette.a, fallbackPrimary) {
+                runCatching { Color(android.graphics.Color.parseColor(game.palette.a)) }
+                    .getOrDefault(fallbackPrimary.copy(alpha = 0.36f))
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp),
+                    .height(430.dp),
             ) {
-                Image(
-                    bitmap = bgBmp,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(0.24f),
-                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Black,
+                                    0.42f to Color.Black,
+                                    0.74f to Color.Black.copy(alpha = 0.22f),
+                                    1f to Color.Transparent,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
+                    val heroBmp = backdropBitmap
+                    if (heroBmp != null) {
+                        Image(
+                            bitmap = heroBmp,
+                            contentDescription = game.title,
+                            contentScale = ContentScale.Crop,
+                            alignment = BiasAlignment(0f, -0.55f),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Brush.linearGradient(listOf(palBg, palA))),
+                        )
+                    }
+                }
+
+                // 顶部轻压暗，保证悬浮返回按钮在浅色封面上清晰可见
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(108.dp)
+                        .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.6f to Color.Transparent,
-                                1f to PageGrey.copy(alpha = 0.9f),
+                                0f to Color.Black.copy(alpha = 0.34f),
+                                1f to Color.Transparent,
                             ),
                         ),
                 )
-            }
-        }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            AppSecondaryTopBar(title = game.title)
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // ===== 1. Hero（居中大海报 + 信息 + 芯片 + 标签 + 操作）=====
+                // 底部渐变区左对齐信息
                 Column(
                     modifier = Modifier
+                        .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CatalogCoverBox(
-                        game = game,
-                        baseUrl = baseUrl,
-                        showEngineBadge = false,
-                        modifier = Modifier
-                            .width(196.dp)
-                            .aspectRatio(3f / 4f)
-                            .clip(AppComponentShape)
-                            .glassBorder(AppComponentShape),
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    val metaLine = listOfNotNull(
+                        catName,
+                        game.releaseYear.takeIf { it > 0 }?.toString(),
+                    ).joinToString(" · ")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val metaLine = listOfNotNull(
-                            game.platforms.takeIf { it.isNotEmpty() }?.joinToString(" / "),
-                            catName,
-                            game.releaseYear.takeIf { it > 0 }?.toString(),
-                        ).joinToString(" · ")
                         if (metaLine.isNotBlank()) {
                             Text(
                                 text = metaLine,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
-                                textAlign = TextAlign.Center,
                             )
                         }
-                        Text(
-                            text = game.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextColor,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (game.en.isNotBlank()) {
-                            Text(
-                                text = game.en,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PageSecondaryTextColor,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        if (game.tagline.isNotBlank()) {
-                            Text(
-                                text = game.tagline,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextColor.copy(alpha = 0.88f),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        if (game.version.isNotBlank()) StaticMetaPill(game.version)
-                        StaticMetaPill(sizeLabel)
-                        if (game.updatedAt.isNotBlank()) {
-                            StaticMetaPill(
-                                label = stringResource(R.string.discover_meta_updated, game.updatedAt),
-                                accented = true,
-                            )
-                        }
-                        if (game.developer.isNotBlank()) {
-                            SheetFilterPill(
-                                label = stringResource(R.string.discover_chip_developer, game.developer),
-                                selected = false,
-                                onClick = { applyFilterAndPop { it.copy(developer = game.developer) } },
-                            )
-                        }
-                        if (game.series.isNotBlank()) {
-                            SheetFilterPill(
-                                label = stringResource(R.string.discover_chip_series, game.series),
-                                selected = false,
-                                onClick = { applyFilterAndPop { it.copy(series = game.series) } },
-                            )
-                        }
-                        if (game.directInstall && game.engine.isNotBlank()) {
-                            SheetFilterPill(
-                                label = stringResource(R.string.discover_badge_direct_engine, game.engine),
-                                selected = true,
-                                onClick = { applyFilterAndPop { it.copy(engine = game.engine) } },
-                            )
-                        }
-                    }
-
-                    if (game.tags.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            game.tags.forEach { slug ->
+                        if (game.directInstall) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                    .glassBorder(RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
                                 Text(
-                                    text = "#${dictionaries.tagName(slug)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PageSecondaryTextColor,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { applyFilterAndPop { it.copy(tags = setOf(slug)) } }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    text = stringResource(R.string.discover_badge_direct),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
                     }
 
+                    Text(
+                        text = game.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextColor,
+                    )
+                    if (game.en.isNotBlank()) {
+                        Text(
+                            text = game.en,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.6.sp,
+                            color = PageSecondaryTextColor,
+                        )
+                    }
+                    if (game.tagline.isNotBlank()) {
+                        Text(
+                            text = game.tagline,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextColor.copy(alpha = 0.9f),
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 8.dp),
                     ) {
                         DetailCtaPill(
                             label = stringResource(R.string.discover_detail_get_resources),
                             primary = true,
                             onClick = {
-                                scope.launch { scrollState.animateScrollTo(resourceSectionY) }
+                                scope.launch {
+                                    scrollState.animateScrollTo(bodySectionOffsetY + resourceSectionY)
+                                }
                             },
                         )
                         if (isInstalled) {
-                            DetailCtaPill(
-                                label = stringResource(R.string.discover_detail_open_installed),
-                                primary = false,
-                                onClick = {
-                                    DiscoverPageBridge.pendingOpenInstalled.value = true
-                                    backDispatcher?.onBackPressed()
-                                },
+                            Text(
+                                text = stringResource(R.string.discover_detail_open_installed) + " →",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PageSecondaryTextColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        DiscoverPageBridge.pendingOpenInstalled.value = true
+                                        backDispatcher?.onBackPressed()
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                             )
                         } else if (catName != null) {
-                            DetailCtaPill(
-                                label = stringResource(R.string.discover_detail_more_category, catName),
-                                primary = false,
-                                onClick = { applyFilterAndPop { it.copy(category = game.category) } },
+                            Text(
+                                text = stringResource(R.string.discover_detail_more_category, catName) + " →",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PageSecondaryTextColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { applyFilterAndPop { it.copy(category = game.category) } }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
                             )
                         }
                     }
                 }
+            }
 
-                // ===== 2. 关于这款游戏 =====
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .onGloballyPositioned { coords ->
+                        bodySectionOffsetY = coords.positionInParent().y.toInt()
+                    },
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // ===== 2. 关于这款游戏（单一正文流 + list 列表块 + 底部 #标签）=====
                 DetailSectionCard(title = stringResource(R.string.discover_detail_about_title)) {
                     if (detailLoading) {
                         MotionLinearProgressIndicator(
@@ -474,35 +487,39 @@ internal fun DiscoverDetailScreen(gameId: String) {
                             color = TextColor,
                         )
                     }
-                }
 
-                // ===== 3. 收录内容 =====
-                val highlights = detail?.highlights.orEmpty()
-                if (highlights.isNotEmpty()) {
-                    DetailSectionCard(title = stringResource(R.string.discover_detail_highlights_title)) {
-                        highlights.forEach { item ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
+                    if (game.tags.isNotEmpty()) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = PageSecondaryTextColor.copy(alpha = 0.16f),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            game.tags.forEach { slug ->
+                                val tagShape = RoundedCornerShape(999.dp)
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 7.dp)
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                )
-                                Text(
-                                    text = item,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextColor,
-                                )
+                                        .clip(tagShape)
+                                        .background(surfaceBg)
+                                        .glassBorder(tagShape)
+                                        .clickable { applyFilterAndPop { it.copy(tags = setOf(slug)) } }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "#${dictionaries.tagName(slug)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PageSecondaryTextColor,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // ===== 4. 画面预览（整幅竖排 16:9 卡片 + 点击灯箱放大）=====
+                // ===== 3. 画面预览（整幅竖排 16:9 卡片 + 点击灯箱放大）=====
                 if (screenshotUrls.isNotEmpty()) {
                     DetailSectionCard(title = stringResource(R.string.discover_detail_screens_title)) {
                         screenshotUrls.forEachIndexed { idx, url ->
@@ -521,27 +538,27 @@ internal fun DiscoverDetailScreen(gameId: String) {
                     }
                 }
 
-                // ===== 5. 使用说明（3 步）=====
+                // ===== 4. 使用说明（3 步）=====
                 DetailSectionCard(title = stringResource(R.string.discover_detail_guide_title)) {
                     GuideStepRow("01", stringResource(R.string.discover_detail_step1_title), stringResource(R.string.discover_detail_step1_desc))
                     GuideStepRow("02", stringResource(R.string.discover_detail_step2_title), stringResource(R.string.discover_detail_step2_desc))
                     GuideStepRow("03", stringResource(R.string.discover_detail_step3_title), stringResource(R.string.discover_detail_step3_desc))
                 }
 
-                // ===== 6. 资料速览（键值表）=====
+                // ===== 5. 资料速览（按玩家关注度排序，隐藏引擎噪音）=====
                 DetailSectionCard(title = stringResource(R.string.discover_detail_facts_title)) {
                     val facts = buildList {
                         if (game.platforms.isNotEmpty()) add(stringResource(R.string.discover_detail_fact_platform) to game.platforms.joinToString(" / "))
-                        if (catName != null) add(stringResource(R.string.discover_detail_fact_category) to catName)
-                        if (game.engine.isNotBlank()) add(stringResource(R.string.discover_detail_fact_engine) to game.engine)
-                        if (game.version.isNotBlank()) add(stringResource(R.string.discover_detail_fact_version) to game.version)
                         add(stringResource(R.string.discover_detail_fact_size) to sizeLabel)
-                        if (game.releaseYear > 0) add(stringResource(R.string.discover_detail_fact_year) to stringResource(R.string.discover_meta_year, game.releaseYear))
+                        if (languageLabels.isNotEmpty()) add(stringResource(R.string.discover_detail_fact_language) to languageLabels.joinToString(" / "))
+                        if (game.version.isNotBlank()) add(stringResource(R.string.discover_detail_fact_version) to game.version)
                         if (game.updatedAt.isNotBlank()) add(stringResource(R.string.discover_detail_fact_updated) to game.updatedAt)
+                        if (catName != null) add(stringResource(R.string.discover_detail_fact_category) to catName)
+                        if (game.releaseYear > 0) add(stringResource(R.string.discover_detail_fact_year) to stringResource(R.string.discover_meta_year, game.releaseYear))
                         if (game.developer.isNotBlank()) add(stringResource(R.string.discover_detail_fact_developer) to game.developer)
                         if (game.series.isNotBlank()) add(stringResource(R.string.discover_detail_fact_series) to game.series)
-                        if (languageLabels.isNotEmpty()) add(stringResource(R.string.discover_detail_fact_language) to languageLabels.joinToString(" / "))
                         if (providerNames.isNotEmpty()) add(stringResource(R.string.discover_detail_fact_providers) to providerNames.joinToString(" / "))
+                        if (game.directInstall) add(stringResource(R.string.discover_detail_fact_direct) to stringResource(R.string.discover_detail_fact_direct_value))
                     }
                     facts.forEachIndexed { index, (label, value) ->
                         Row(
@@ -574,7 +591,7 @@ internal fun DiscoverDetailScreen(gameId: String) {
                     }
                 }
 
-                // ===== 7. 获取资源面板（网盘切换 + 提取码/解压码 + CTA）=====
+                // ===== 6. 获取资源面板（网盘切换 + 提取码/解压码 + CTA）=====
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -588,7 +605,7 @@ internal fun DiscoverDetailScreen(gameId: String) {
                     )
                 }
 
-                // ===== 8. 你可能还想玩（双列网格，复用大厅卡片）=====
+                // ===== 7. 你可能还想玩（双列网格，复用大厅卡片）=====
                 if (relatedGames.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
@@ -643,6 +660,26 @@ internal fun DiscoverDetailScreen(gameId: String) {
 
                 Spacer(Modifier.navigationBarsPadding().height(20.dp))
             }
+        }
+
+        // 悬浮圆形返回按钮（叠加在沉浸海报左上角）
+        Box(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(role = Role.Button) { backDispatcher?.onBackPressed() }
+                .align(Alignment.TopStart),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = sharedPainterResource(R.drawable.ic_top_bar_back),
+                contentDescription = stringResource(R.string.common_back),
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 
@@ -701,36 +738,6 @@ private fun DetailCtaPill(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             color = fg,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun StaticMetaPill(
-    label: String,
-    accented: Boolean = false,
-) {
-    val shape = RoundedCornerShape(999.dp)
-    val bg = if (accented) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-    } else if (AppThemeColors.isGlass) {
-        GlassPanel
-    } else {
-        NavWhite
-    }
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(bg)
-            .glassBorder(shape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (accented) MaterialTheme.colorScheme.primary else PageSecondaryTextColor,
-            fontWeight = if (accented) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
         )
     }
@@ -847,8 +854,8 @@ private fun ResourcePanelCard(
                 color = PageSecondaryTextColor,
             )
 
-            // 直装提示条
-            if (game.directInstall && game.engine.isNotBlank()) {
+            // 直装提示条（隐藏引擎名噪音）
+            if (game.directInstall) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -859,7 +866,7 @@ private fun ResourcePanelCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.discover_badge_direct_engine, game.engine),
+                        text = stringResource(R.string.discover_detail_direct_callout_title),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -1139,6 +1146,29 @@ private fun DetailArticleBlockView(
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextColor.copy(alpha = 0.92f),
             )
+        }
+        is CatalogArticleBlock.BulletList -> {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                block.items.forEach { item ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                        Text(
+                            text = item,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextColor,
+                        )
+                    }
+                }
+            }
         }
         is CatalogArticleBlock.Tip -> {
             Row(

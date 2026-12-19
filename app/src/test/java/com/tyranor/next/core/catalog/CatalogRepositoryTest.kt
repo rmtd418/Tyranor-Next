@@ -34,6 +34,7 @@ class CatalogRepositoryTest {
                   "version": "v1.0.8",
                   "releaseYear": 2026,
                   "updatedAt": "2026-12-05",
+                  "detailVersion": "2026-12-05-11223344",
                   "coverUrl": "",
                   "palette": { "bg": "#0C2A44", "a": "#2FE4FF", "b": "#8B5CFF", "c": "#FFE45C" },
                   "pkg": {
@@ -84,6 +85,7 @@ class CatalogRepositoryTest {
         assertEquals("https://rmtd.cc/covers/app/star-courier.webp?v=2026-12-15", cloudOnly.resolveCoverUrl("https://rmtd.cc"))
         assertEquals("三花社", game.developer)
         assertEquals("电波物语", game.series)
+        assertEquals("2026-12-05-11223344", game.detailVersion)
         assertEquals(2026, game.releaseYear)
         assertEquals("#0C2A44", game.palette.bg)
         assertEquals("", game.resolveCoverUrl("https://rmtd.cc"))
@@ -124,12 +126,14 @@ class CatalogRepositoryTest {
               "schemaVersion": 2,
               "id": "cat-radio",
               "updatedAt": "2026-12-05",
+              "detailVersion": "2026-12-05-11223344",
               "highlights": ["全流程配音"],
               "screenshots": ["/screens/app/cat-radio-0.webp?v=2026-12-05"],
               "relatedIds": ["kite-tales", "star-courier"],
               "body": [
                 { "type": "heading", "text": "故事简介" },
                 { "type": "text", "text": "一段正文" },
+                { "type": "list", "items": ["亮点一", "亮点二"] },
                 { "type": "image", "url": "/images/cat-radio/01.webp", "caption": "界面" },
                 { "type": "tip", "text": "建议戴耳机" },
                 { "type": "divider" },
@@ -140,13 +144,21 @@ class CatalogRepositoryTest {
 
         val detail = CatalogRepository.parseGameDetailJson(raw)
         assertEquals("cat-radio", detail.id)
+        assertEquals("2026-12-05-11223344", detail.detailVersion)
         assertEquals(listOf("全流程配音"), detail.highlights)
+        assertTrue(CatalogRepository.shouldUseCachedDetail(detail, "2026-12-05", "2026-12-05-11223344"))
+        assertTrue(!CatalogRepository.shouldUseCachedDetail(detail, "2026-12-05", "2026-12-05-deadbeef"))
+        assertTrue(!CatalogRepository.shouldUseCachedDetail(detail, "2026-12-05", ""))
+        val legacyDetail = detail.copy(detailVersion = "")
+        assertTrue(CatalogRepository.shouldUseCachedDetail(legacyDetail, "2026-12-05", ""))
+        assertTrue(!CatalogRepository.shouldUseCachedDetail(legacyDetail, "2026-12-05", "2026-12-05-11223344"))
         assertEquals(listOf("/screens/app/cat-radio-0.webp?v=2026-12-05"), detail.screenshots)
         assertEquals(listOf("kite-tales", "star-courier"), detail.relatedIds)
-        assertEquals(5, detail.body.size)
+        assertEquals(6, detail.body.size)
         assertEquals(CatalogArticleBlock.Heading("故事简介"), detail.body[0])
-        assertEquals(CatalogArticleBlock.Image("/images/cat-radio/01.webp", "界面"), detail.body[2])
-        assertEquals(CatalogArticleBlock.Divider, detail.body[4])
+        assertEquals(CatalogArticleBlock.BulletList(listOf("亮点一", "亮点二")), detail.body[2])
+        assertEquals(CatalogArticleBlock.Image("/images/cat-radio/01.webp", "界面"), detail.body[3])
+        assertEquals(CatalogArticleBlock.Divider, detail.body[5])
     }
 
     @Test

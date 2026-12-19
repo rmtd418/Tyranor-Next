@@ -2146,7 +2146,7 @@
     <string name="discover_inbox_install_btn">Install</string>
     <string name="discover_inbox_pick_btn">Pick File</string>
     <string name="discover_detail_engine_size">Engine: %1$s · Size: %2$s</string>
-    <string name="discover_detail_guide_tip">Save and download the .p1ngame package in the cloud drive app, then go to Games → Pending Install and enter the password from the resource page.</string>
+    <string name="discover_detail_guide_tip">After downloading, open Games → Pending and enter the password manually to install.</string>
     <string name="discover_btn_quark">Quark Drive</string>
     <string name="discover_btn_baidu">Baidu Netdisk</string>
     <string name="discover_link_invalid">Link under maintenance</string>
@@ -2278,6 +2278,9 @@
     <string name="discover_detail_fact_series">Series</string>
     <string name="discover_detail_fact_language">Language</string>
     <string name="discover_detail_fact_providers">Drives</string>
+    <string name="discover_detail_fact_direct">Android Direct</string>
+    <string name="discover_detail_fact_direct_value">.p1ngame supported</string>
+    <string name="discover_detail_direct_callout_title">Android .p1ngame direct install</string>
     <string name="discover_detail_resource_sub">Both Quark and Baidu links are provided for convenience</string>
     <string name="discover_detail_link_active">Active</string>
     <string name="discover_detail_link_invalid">Unavailable</string>

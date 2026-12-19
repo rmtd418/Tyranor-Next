@@ -2146,7 +2146,7 @@
     <string name="discover_inbox_install_btn">導入</string>
     <string name="discover_inbox_pick_btn">手動選択</string>
     <string name="discover_detail_engine_size">エンジン: %1$s · 容量: %2$s</string>
-    <string name="discover_detail_guide_tip">クラウドアプリで .p1ngame をダウンロード後、「ゲーム → インストール待ち」から配布ページのパスワードを入力して導入してください。</string>
+    <string name="discover_detail_guide_tip">ダウンロード後、「ゲーム → インストール待ち」で展開パスを手動入力して導入してください。</string>
     <string name="discover_btn_quark">Quark</string>
     <string name="discover_btn_baidu">Baidu</string>
     <string name="discover_link_invalid">リンクはメンテナンス中です</string>
@@ -2278,6 +2278,9 @@
     <string name="discover_detail_fact_series">シリーズ</string>
     <string name="discover_detail_fact_language">言語</string>
     <string name="discover_detail_fact_providers">配布先</string>
+    <string name="discover_detail_fact_direct">Android 直接導入</string>
+    <string name="discover_detail_fact_direct_value">.p1ngame 対応</string>
+    <string name="discover_detail_direct_callout_title">Android .p1ngame 直接インストール対応</string>
     <string name="discover_detail_resource_sub">Quark と Baidu の両方を用意しています</string>
     <string name="discover_detail_link_active">有効</string>
     <string name="discover_detail_link_invalid">無効</string>

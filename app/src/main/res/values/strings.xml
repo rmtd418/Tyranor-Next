@@ -2146,7 +2146,7 @@
     <string name="discover_inbox_install_btn">安装</string>
     <string name="discover_inbox_pick_btn">手动选包</string>
     <string name="discover_detail_engine_size">引擎：%1$s · 体积：%2$s</string>
-    <string name="discover_detail_guide_tip">请在网盘保存并下载 .p1ngame 安装包，切回后在「游戏 → 待安装」中点击安装并手动输入资源页密码。</string>
+    <string name="discover_detail_guide_tip">下载后在「游戏 → 待安装」手动输入解压码即可安装。</string>
     <string name="discover_btn_quark">夸克网盘</string>
     <string name="discover_btn_baidu">百度网盘</string>
     <string name="discover_link_invalid">链接维护中，暂不可用</string>
@@ -2278,6 +2278,9 @@
     <string name="discover_detail_fact_series">所属系列</string>
     <string name="discover_detail_fact_language">语言版本</string>
     <string name="discover_detail_fact_providers">资源网盘</string>
+    <string name="discover_detail_fact_direct">安卓直装</string>
+    <string name="discover_detail_fact_direct_value">支持 .p1ngame</string>
+    <string name="discover_detail_direct_callout_title">支持安卓 .p1ngame 直装</string>
     <string name="discover_detail_resource_sub">同时提供夸克网盘与百度网盘，按习惯任选保存下载</string>
     <string name="discover_detail_link_active">链接有效</string>
     <string name="discover_detail_link_invalid">链接已失效</string>

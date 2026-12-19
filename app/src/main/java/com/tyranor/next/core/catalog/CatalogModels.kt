@@ -69,6 +69,7 @@ data class CatalogGame(
     val releaseYear: Int = 0,
     val sha256: String,
     val updatedAt: String,
+    val detailVersion: String = "",
     val links: List<CatalogLink>,
 ) {
     fun resolveCoverUrl(baseUrl: String): String = resolveStaticUrl(coverUrl, baseUrl)
@@ -98,6 +99,7 @@ data class CatalogPayload(
 sealed interface CatalogArticleBlock {
     data class Heading(val text: String) : CatalogArticleBlock
     data class Text(val text: String) : CatalogArticleBlock
+    data class BulletList(val items: List<String>) : CatalogArticleBlock
     data class Image(val url: String, val caption: String = "") : CatalogArticleBlock
     data class Tip(val text: String) : CatalogArticleBlock
     data object Divider : CatalogArticleBlock
@@ -107,6 +109,7 @@ data class CatalogGameDetail(
     val schemaVersion: Int,
     val id: String,
     val updatedAt: String,
+    val detailVersion: String = "",
     val highlights: List<String>,
     val screenshots: List<String> = emptyList(),
     val relatedIds: List<String> = emptyList(),

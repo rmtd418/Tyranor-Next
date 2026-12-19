@@ -112,10 +112,11 @@ internal object CatalogRepository {
         context: Context,
         gameId: String,
         expectedUpdatedAt: String,
+        expectedDetailVersion: String = "",
     ): DetailFetchResult = withContext(Dispatchers.IO) {
         val cached = CatalogPreferences.getCachedDetailJson(context, gameId)
             ?.let { raw -> runCatching { parseGameDetailJson(raw) }.getOrNull() }
-        if (cached != null && expectedUpdatedAt.isNotBlank() && cached.updatedAt == expectedUpdatedAt) {
+        if (cached != null && shouldUseCachedDetail(cached, expectedUpdatedAt, expectedDetailVersion)) {
             return@withContext DetailFetchResult.Success(cached, fromCache = true)
         }
         val bases = candidateBaseUrls(context)
@@ -142,6 +143,19 @@ internal object CatalogRepository {
                     ?: DetailFetchResult.Failure(CatalogErrorCode.NETWORK_ERROR)
             }
         }
+    }
+
+    internal fun shouldUseCachedDetail(
+        cached: CatalogGameDetail,
+        expectedUpdatedAt: String,
+        expectedDetailVersion: String,
+    ): Boolean {
+        if (expectedDetailVersion.isNotBlank()) {
+            return cached.detailVersion == expectedDetailVersion
+        }
+        return expectedUpdatedAt.isNotBlank() &&
+            cached.updatedAt == expectedUpdatedAt &&
+            cached.detailVersion.isBlank()
     }
 
     fun evaluateUpdate(
@@ -238,6 +252,7 @@ internal object CatalogRepository {
                     releaseYear = item.optInt("releaseYear", 0),
                     sha256 = pkgObj.optString("sha256", item.optString("sha256", "")).trim(),
                     updatedAt = item.optString("updatedAt", "").trim(),
+                    detailVersion = item.optString("detailVersion", "").trim(),
                     links = links,
                 ),
             )
@@ -256,6 +271,7 @@ internal object CatalogRepository {
         val schemaVersion = root.optInt("schemaVersion", 2)
         val id = root.optString("id", "").trim()
         val updatedAt = root.optString("updatedAt", "").trim()
+        val detailVersion = root.optString("detailVersion", "").trim()
         val highlights = root.optJSONArray("highlights").toStringList()
         val screenshots = root.optJSONArray("screenshots").toStringList()
         val relatedIds = root.optJSONArray("relatedIds").toStringList()
@@ -271,6 +287,10 @@ internal object CatalogRepository {
                 "text" -> {
                     val text = block.optString("text", "").trim()
                     if (text.isNotEmpty()) body.add(CatalogArticleBlock.Text(text))
+                }
+                "list" -> {
+                    val items = block.optJSONArray("items").toStringList()
+                    if (items.isNotEmpty()) body.add(CatalogArticleBlock.BulletList(items))
                 }
                 "image" -> {
                     val url = block.optString("url", "").trim()
@@ -288,6 +308,7 @@ internal object CatalogRepository {
             schemaVersion = schemaVersion,
             id = id,
             updatedAt = updatedAt,
+            detailVersion = detailVersion,
             highlights = highlights,
             screenshots = screenshots,
             relatedIds = relatedIds,
