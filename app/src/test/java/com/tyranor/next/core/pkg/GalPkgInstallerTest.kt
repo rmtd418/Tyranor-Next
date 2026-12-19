@@ -45,4 +45,15 @@ class GalPkgInstallerTest {
         assertEquals("cat-radio_v1", GalPkgInboxScanner.sanitizeFolderName("cat-radio/v1"))
         assertEquals("galgame", GalPkgInboxScanner.sanitizeFolderName("   "))
     }
+
+    @Test
+    fun validatesRealSha256AndHashesFileAccurately() {
+        assertEquals(false, GalPkgInstaller.isRealSha256("0".repeat(64)))
+        assertEquals(false, GalPkgInstaller.isRealSha256("abc"))
+        val sample = tempFolder.newFile("sample.bin")
+        sample.writeText("abc", Charsets.UTF_8)
+        val expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assertEquals(true, GalPkgInstaller.isRealSha256(expected))
+        assertEquals(expected, GalPkgInstaller.sha256FileHex(sample))
+    }
 }

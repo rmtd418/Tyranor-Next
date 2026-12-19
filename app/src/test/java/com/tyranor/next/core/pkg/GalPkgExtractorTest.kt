@@ -77,6 +77,13 @@ class GalPkgExtractorTest {
         assertEquals("KRKR", parsed.second.engine)
     }
 
+    @Test
+    fun classifyError_distinguishesWrongPasswordFromMidStreamCorruption() {
+        val corrupted = org.tukaani.xz.CorruptedInputException("corrupted block")
+        assertEquals(PkgInstallErrorCode.WRONG_PASSWORD, GalPkgExtractor.classifyError(corrupted, headerAlreadyDecrypted = false))
+        assertEquals(PkgInstallErrorCode.CORRUPTED_ARCHIVE, GalPkgExtractor.classifyError(corrupted, headerAlreadyDecrypted = true))
+    }
+
     private fun locateSevenZa(): File? {
         val candidates = listOf(
             File("../packager/tools/7za/7za.exe"),

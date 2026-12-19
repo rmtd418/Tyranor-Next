@@ -16,6 +16,7 @@ import javax.crypto.BadPaddingException
  */
 internal object GalPkgExtractor {
     private const val BUFFER_SIZE = 64 * 1024
+    private const val PROGRESS_INTERVAL_MS = 80L
 
     sealed interface ExtractOutcome {
         data class Success(val entryCount: Int, val extractedBytes: Long) : ExtractOutcome
@@ -38,6 +39,8 @@ internal object GalPkgExtractor {
         val buffer = ByteArray(BUFFER_SIZE)
         var entryCount = 0
         var processedBytes = 0L
+        var lastProgressMs = 0L
+        var lastEntryName = ""
 
         return try {
             SevenZFile.builder()
@@ -50,6 +53,7 @@ internal object GalPkgExtractor {
                         val entry = sevenZ.nextEntry ?: break
                         val normalizedName = entry.name.replace('\\', '/').trimStart('/')
                         if (normalizedName.isEmpty()) continue
+                        lastEntryName = normalizedName
                         val target = File(destDir, normalizedName)
                         val targetCanonical = target.canonicalPath
                         if (targetCanonical != destCanonical && !targetCanonical.startsWith(destPrefix)) {
@@ -72,10 +76,17 @@ internal object GalPkgExtractor {
                                 if (read < 0) break
                                 out.write(buffer, 0, read)
                                 processedBytes += read
-                                onProgress(processedBytes, totalSize, normalizedName)
+                                val now = System.currentTimeMillis()
+                                if (now - lastProgressMs >= PROGRESS_INTERVAL_MS || (totalSize > 0L && processedBytes >= totalSize)) {
+                                    lastProgressMs = now
+                                    onProgress(processedBytes, totalSize, normalizedName)
+                                }
                             }
                         }
                         entryCount++
+                    }
+                    if (processedBytes > 0L) {
+                        onProgress(processedBytes, totalSize, lastEntryName)
                     }
                 }
             ExtractOutcome.Success(entryCount = entryCount, extractedBytes = processedBytes)
@@ -84,11 +95,11 @@ internal object GalPkgExtractor {
         } catch (e: PasswordRequiredException) {
             ExtractOutcome.Failure(PkgInstallErrorCode.WRONG_PASSWORD)
         } catch (e: Throwable) {
-            ExtractOutcome.Failure(classifyError(e))
+            ExtractOutcome.Failure(classifyError(e, headerAlreadyDecrypted = entryCount > 0 || processedBytes > 0L))
         }
     }
 
-    private fun classifyError(error: Throwable): PkgInstallErrorCode {
+    internal fun classifyError(error: Throwable, headerAlreadyDecrypted: Boolean = false): PkgInstallErrorCode {
         var current: Throwable? = error
         while (current != null) {
             if (current is PasswordRequiredException || current is BadPaddingException) {
@@ -99,8 +110,12 @@ internal object GalPkgExtractor {
                 return PkgInstallErrorCode.WRONG_PASSWORD
             }
             if (current is CorruptedInputException) {
-                // 7z 密码错误在部分流实现中会表现为数据块校验/填充异常，按 WRONG_PASSWORD 优先提示重试
-                return PkgInstallErrorCode.WRONG_PASSWORD
+                // -mhe=on 已加密文件头：尚未写出任何条目就报错时优先视为密码错误，否则视为压缩包载荷损坏
+                return if (headerAlreadyDecrypted) {
+                    PkgInstallErrorCode.CORRUPTED_ARCHIVE
+                } else {
+                    PkgInstallErrorCode.WRONG_PASSWORD
+                }
             }
             current = current.cause
         }

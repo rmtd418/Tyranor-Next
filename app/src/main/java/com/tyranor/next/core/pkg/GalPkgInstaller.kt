@@ -19,7 +19,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /**
  * `.p1ngame` 两段式直装编排器：负责暂存待安装、空间校验、手动输密 7z 解压、`meta.json` 校验、覆盖保护与规范入库。
@@ -93,6 +95,19 @@ internal object GalPkgInstaller {
         val stagingDir = File(gamesRoot, ".staging_${System.currentTimeMillis()}")
         val coroutineCtx = currentCoroutineContext()
         try {
+            // 仅当目录条目带有真实非占位 sha256 时校验体积与哈希，避免误拦演示包或未收录本地包
+            val expectedSha = matchedGame?.sha256.orEmpty().trim()
+            if (isRealSha256(expectedSha)) {
+                val expectedPkgBytes = matchedGame?.sizeBytes ?: 0L
+                if (expectedPkgBytes > 0L && archiveLength != expectedPkgBytes) {
+                    return@withContext recordFailure(PkgInstallErrorCode.CORRUPTED_ARCHIVE)
+                }
+                val actualSha = sha256FileHex(archiveFile) { !coroutineCtx.isActive }
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    return@withContext recordFailure(PkgInstallErrorCode.CORRUPTED_ARCHIVE)
+                }
+            }
+
             val outcome = GalPkgExtractor.extract(
                 archiveFile = archiveFile,
                 destDir = stagingDir,
@@ -399,6 +414,34 @@ internal object GalPkgInstaller {
                 true
             } ?: false
         }.getOrDefault(false)
+
+    private val REAL_SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
+
+    internal fun isRealSha256(raw: String): Boolean {
+        val trimmed = raw.trim()
+        return REAL_SHA256_REGEX.matches(trimmed) && trimmed.any { it != '0' }
+    }
+
+    internal fun sha256FileHex(file: File, isCancelled: () -> Boolean = { false }): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                if (isCancelled()) throw CancellationException("sha256 cancelled")
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val bytes = digest.digest()
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val v = b.toInt() and 0xFF
+            sb.append("0123456789abcdef"[v ushr 4])
+            sb.append("0123456789abcdef"[v and 0x0F])
+        }
+        return sb.toString()
+    }
 
     private fun moveDirectory(src: File, dst: File): Boolean {
         if (src.renameTo(dst)) return true
