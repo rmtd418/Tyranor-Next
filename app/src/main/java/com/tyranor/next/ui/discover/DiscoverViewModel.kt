@@ -8,12 +8,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import bridge.PrimaryStorageRoot
 import com.tyranor.next.BuildConfig
+import com.tyranor.next.core.catalog.CatalogDictionaries
 import com.tyranor.next.core.catalog.CatalogErrorCode
 import com.tyranor.next.core.catalog.CatalogFetchResult
 import com.tyranor.next.core.catalog.CatalogGame
+import com.tyranor.next.core.catalog.CatalogGameDetail
 import com.tyranor.next.core.catalog.CatalogPreferences
 import com.tyranor.next.core.catalog.CatalogRepository
 import com.tyranor.next.core.catalog.ConfigFetchResult
+import com.tyranor.next.core.catalog.DetailFetchResult
 import com.tyranor.next.core.catalog.UpdateDecision
 import com.tyranor.next.core.pkg.GalPkgInboxScanner
 import com.tyranor.next.core.pkg.GalPkgInstaller
@@ -51,13 +54,21 @@ internal data class PendingOverwritePrompt(
 internal data class DiscoverUiState(
     val effectiveBaseUrl: String = "",
     val overrideBaseUrl: String = "",
+    val catalogVersion: String = "",
+    val dictionaries: CatalogDictionaries = CatalogDictionaries(),
     val games: List<CatalogGame> = emptyList(),
+    val installedFolders: Set<String> = emptySet(),
     val loading: Boolean = false,
     val catalogError: String? = null,
     val searchQuery: String = "",
-    val selectedEngine: String? = null,
+    val filter: DiscoverFilterState = DiscoverFilterState(),
+    val sort: DiscoverSortOption = DiscoverSortOption.UPDATED_DESC,
+    val filterSheetVisible: Boolean = false,
+    val sortSheetVisible: Boolean = false,
     val inboxCandidates: List<InboxCandidate> = emptyList(),
     val selectedDetailGame: CatalogGame? = null,
+    val selectedDetail: CatalogGameDetail? = null,
+    val detailLoading: Boolean = false,
     val installingTitle: String? = null,
     val installProgress: PkgInstallProgress? = null,
     val passwordPrompt: PendingPasswordPrompt? = null,
@@ -76,6 +87,7 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
     private var scanPaths: List<String> = CatalogPreferences.DEFAULT_SCAN_PATHS
     private var installJob: Job? = null
     private var refreshJob: Job? = null
+    private var detailJob: Job? = null
 
     init {
         loadInitialState()
@@ -90,13 +102,15 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
             it.copy(
                 effectiveBaseUrl = effectiveBase,
                 overrideBaseUrl = overrideBase,
+                catalogVersion = cachedPayload?.catalogVersion.orEmpty(),
+                dictionaries = cachedPayload?.dictionaries ?: CatalogDictionaries(),
                 games = cachedPayload?.games.orEmpty(),
             )
         }
-        refreshRemote(checkUpdate = true)
+        refreshRemote(checkUpdate = true, forceCatalog = true)
     }
 
-    fun refreshRemote(checkUpdate: Boolean = false) {
+    fun refreshRemote(checkUpdate: Boolean = false, forceCatalog: Boolean = true) {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
             val baseUrl = CatalogPreferences.getEffectiveBaseUrl(appContext)
@@ -113,41 +127,62 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
                 scanInbox()
                 return@launch
             }
-            when (val result = CatalogRepository.fetchCatalog(appContext)) {
-                is CatalogFetchResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            games = result.payload.games,
-                            catalogError = null,
-                        )
-                    }
-                }
-                is CatalogFetchResult.Failure -> {
-                    val errMsg = if (result.code == CatalogErrorCode.NOT_CONFIGURED) null
-                    else result.code.toMessage(appContext, result.httpStatus)
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            catalogError = errMsg,
-                        )
-                    }
-                }
-            }
+
+            var remoteCatalogVersion = ""
             if (checkUpdate) {
                 when (val cfgResult = CatalogRepository.fetchAppConfig(appContext)) {
                     is ConfigFetchResult.Success -> {
                         val cfg = cfgResult.config
                         scanPaths = cfg.scanPaths
+                        remoteCatalogVersion = cfg.catalogVersion
                         val decision = CatalogRepository.evaluateUpdate(
                             currentVersionCode = BuildConfig.VERSION_CODE,
                             update = cfg.update,
                             ignoredVersionCode = CatalogPreferences.getIgnoredVersionCode(appContext),
                         )
-                        _uiState.update { it.copy(updateDecision = decision) }
+                        _uiState.update {
+                            it.copy(
+                                effectiveBaseUrl = CatalogPreferences.getEffectiveBaseUrl(appContext),
+                                updateDecision = decision,
+                            )
+                        }
                     }
                     is ConfigFetchResult.Failure -> Unit
                 }
+            }
+
+            val cachedVersion = _uiState.value.catalogVersion
+            val needCatalogFetch = forceCatalog ||
+                _uiState.value.games.isEmpty() ||
+                remoteCatalogVersion.isBlank() ||
+                remoteCatalogVersion != cachedVersion
+
+            if (needCatalogFetch) {
+                when (val result = CatalogRepository.fetchCatalog(appContext)) {
+                    is CatalogFetchResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                loading = false,
+                                catalogVersion = result.payload.catalogVersion,
+                                dictionaries = result.payload.dictionaries,
+                                games = result.payload.games,
+                                catalogError = null,
+                            )
+                        }
+                    }
+                    is CatalogFetchResult.Failure -> {
+                        val errMsg = if (result.code == CatalogErrorCode.NOT_CONFIGURED) null
+                        else result.code.toMessage(appContext, result.httpStatus)
+                        _uiState.update {
+                            it.copy(
+                                loading = false,
+                                catalogError = errMsg,
+                            )
+                        }
+                    }
+                }
+            } else {
+                _uiState.update { it.copy(loading = false) }
             }
             scanInbox()
         }
@@ -162,11 +197,16 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
             val primaryRoot = PrimaryStorageRoot.resolve(appContext)
             val dirs = scanPaths.map { File(GalPkgInboxScanner.normalizeScanPath(it, primaryRoot)) }
             val currentGames = _uiState.value.games
-            val candidates = withContext(Dispatchers.IO) {
-                val installed = GalPkgInstaller.listInstalledFolderNames(appContext)
-                GalPkgInboxScanner.scanDirectories(dirs, currentGames, installed)
+            val (installed, candidates) = withContext(Dispatchers.IO) {
+                val installedSet = GalPkgInstaller.listInstalledFolderNames(appContext)
+                installedSet to GalPkgInboxScanner.scanDirectories(dirs, currentGames, installedSet)
             }
-            _uiState.update { it.copy(inboxCandidates = candidates) }
+            _uiState.update {
+                it.copy(
+                    installedFolders = installed,
+                    inboxCandidates = candidates,
+                )
+            }
         }
     }
 
@@ -174,19 +214,81 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
         _uiState.update { it.copy(searchQuery = query) }
     }
 
-    fun onEngineSelected(engine: String?) {
-        _uiState.update { it.copy(selectedEngine = engine) }
+    fun updateFilter(transform: (DiscoverFilterState) -> DiscoverFilterState) {
+        _uiState.update { it.copy(filter = transform(it.filter)) }
+    }
+
+    fun applyFilter(filter: DiscoverFilterState) {
+        _uiState.update { it.copy(filter = filter, filterSheetVisible = false) }
+    }
+
+    fun resetFilters() {
+        _uiState.update { it.copy(filter = DiscoverFilterState()) }
+    }
+
+    fun onSortSelected(option: DiscoverSortOption) {
+        _uiState.update { it.copy(sort = option, sortSheetVisible = false) }
+    }
+
+    fun openFilterSheet() {
+        _uiState.update { it.copy(filterSheetVisible = true) }
+    }
+
+    fun closeFilterSheet() {
+        _uiState.update { it.copy(filterSheetVisible = false) }
+    }
+
+    fun openSortSheet() {
+        _uiState.update { it.copy(sortSheetVisible = true) }
+    }
+
+    fun closeSortSheet() {
+        _uiState.update { it.copy(sortSheetVisible = false) }
     }
 
     fun openDetail(game: CatalogGame) {
-        _uiState.update { it.copy(selectedDetailGame = game) }
+        detailJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedDetailGame = game,
+                selectedDetail = null,
+                detailLoading = true,
+            )
+        }
+        detailJob = viewModelScope.launch {
+            val result = CatalogRepository.fetchGameDetail(
+                context = appContext,
+                gameId = game.id,
+                expectedUpdatedAt = game.updatedAt,
+            )
+            _uiState.update { current ->
+                if (current.selectedDetailGame?.id != game.id) current
+                else current.copy(
+                    detailLoading = false,
+                    selectedDetail = (result as? DetailFetchResult.Success)?.detail,
+                )
+            }
+        }
     }
 
     fun closeDetail() {
-        _uiState.update { it.copy(selectedDetailGame = null) }
+        detailJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedDetailGame = null,
+                selectedDetail = null,
+                detailLoading = false,
+            )
+        }
+    }
+
+    fun applyChipFilterFromDetail(transform: (DiscoverFilterState) -> DiscoverFilterState) {
+        closeDetail()
+        _uiState.update { it.copy(filter = transform(it.filter)) }
     }
 
     fun openSourceDialog() {
+        if (!BuildConfig.DEBUG) return
         _uiState.update { it.copy(sourceDialogVisible = true) }
     }
 
@@ -195,6 +297,7 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun saveSourceBaseUrl(rawUrl: String) {
+        if (!BuildConfig.DEBUG) return
         CatalogPreferences.setOverrideBaseUrl(appContext, rawUrl)
         _uiState.update {
             it.copy(
@@ -203,7 +306,7 @@ internal class DiscoverViewModel(application: Application) : AndroidViewModel(ap
                 overrideBaseUrl = CatalogPreferences.getOverrideBaseUrl(appContext),
             )
         }
-        refreshRemote(checkUpdate = true)
+        refreshRemote(checkUpdate = true, forceCatalog = true)
     }
 
     fun dismissRecommendedUpdate(versionCode: Int) {

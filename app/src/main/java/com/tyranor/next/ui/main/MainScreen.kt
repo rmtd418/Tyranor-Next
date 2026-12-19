@@ -184,17 +184,18 @@ fun MainScreen(
   // 随生命周期订阅：设置页盖在上面、主界面不可见时不在后台增删首页（组合 / 销毁首页会占满主线程，让设置页开关卡顿）
   // Application 已在首帧前准备好设置；页数和默认选中项使用同一个值。
   val homePageEnabled by AppSettingsStore.homePageEnabledState.collectSettingAsState()
+  // 「找游戏」（page ID 5）固定位于底栏首位并作为默认开屏页；保留 0..4 原有页面 ID 不影响引导与上游合并。
   var selectedIndex by rememberSaveable {
-    mutableIntStateOf(if (homePageEnabled) 0 else 1)
+    mutableIntStateOf(5)
   }
-  // 关闭首页时，若当前停在其上则收敛到游戏页（引导页索引同样收敛，避免空白页）
+  // 关闭首页时，若当前停在其上则收敛到找游戏页
   LaunchedEffect(homePageEnabled) {
-    if (!homePageEnabled && selectedIndex == 0) selectedIndex = 1
+    if (!homePageEnabled && selectedIndex == 0) selectedIndex = 5
   }
   // 引导期间由 coachPage 临时接管当前页；其余时间使用用户选择的 selectedIndex。
   // 所有转场、导航和页面交互都使用同一个 activeIndex，避免首帧出现双索引错位。
   val requestedIndex = coachPage?.coerceIn(tabItems.indices) ?: selectedIndex
-  val activeIndex = if (!homePageEnabled && requestedIndex == 0) 1 else requestedIndex
+  val activeIndex = if (!homePageEnabled && requestedIndex == 0) 5 else requestedIndex
   val libraryViewModel: MainLibraryViewModel = viewModel()
   val discoverViewModel: DiscoverViewModel = viewModel()
   // 只持有 State 对象、不在这里读值：库数据每次更新（扫描 / 封面 / 搜索）都只让真正读它的页面
@@ -294,12 +295,18 @@ fun MainScreen(
   }
   // 玻璃外观风格 + 默认导航样式：导航栏改为悬浮的圆角玻璃条（描边 + 玻璃底）
   val floatingDefaultNav = AppThemeColors.isGlass && !liquidGlass && !floatingButtonStyle && !railLayout
-  // 可见 Tab：关闭首页后首页不参与导航（游戏页成为第一页）
+  // 可见 Tab：将「找游戏」（ID 5）置于首位；其余保持原有顺序与 ID 映射。
   val visibleTabEntries = remember(homePageEnabled) {
-    tabItems.mapIndexedNotNull { index, tab ->
-      if (homePageEnabled || index != 0) index to tab else null
+    buildList {
+      add(5 to tabItems[5])
+      if (homePageEnabled) add(0 to tabItems[0])
+      add(1 to tabItems[1])
+      add(2 to tabItems[2])
+      add(3 to tabItems[3])
+      add(4 to tabItems[4])
     }
   }
+  val tabDisplayOrder = remember(visibleTabEntries) { visibleTabEntries.map { it.first } }
   val tabLabels = visibleTabEntries.map { stringResource(it.second.labelRes) }
   // remember(tabLabels)：labels 内容不变时复用同一份 items，避免每次重组都给增强栏传新 List
   // （增强栏据此跳过重组，进而避免 drawBackdrop 元素被判不等而重建 RenderEffect 管线）
@@ -323,7 +330,12 @@ fun MainScreen(
     GlassShaderSupport.isRuntimeShaderUsable
 
   val pageTransition = updateTransition(targetState = activeIndex, label = "mainTabTransition")
-  val tabMotion = rememberMainTabMotion(pageTransition, tabItems.size, onboarding = coachPage != null)
+  val tabMotion = rememberMainTabMotion(
+    transition = pageTransition,
+    pageCount = tabItems.size,
+    onboarding = coachPage != null,
+    displayOrder = tabDisplayOrder,
+  )
   // 每个标签页一份入场节拍：切到该页时卡片 / 列表项依次弹入（页内 staggeredEntrance 使用）。
   // 在切页的同一帧同步重播，页内元素首帧即按隐藏绘制，不会先闪一下
   val tabEntrances = tabItems.indices.map { page -> rememberEntranceState(playOnStart = page == activeIndex) }
@@ -711,7 +723,9 @@ private fun ColumnScope.MainTabPages(
         // 可见页面常驻组合：隐藏页只保留已测量节点且 alpha=0，切换时不再重建游戏网格/Miuix 设置页。
         // 中间 Tab 的 alpha 在任意状态均为 0，因此跨页时只显示起点和终点的直接水平动画。
         // 关闭首页时不再组合首页（下标 0），游戏页成为第一个可见页。
-        val visiblePages = if (homePageEnabled) tabItems.indices.toList() else tabItems.indices.drop(1)
+        val visiblePages = remember(homePageEnabled) {
+          if (homePageEnabled) listOf(5, 0, 1, 2, 3, 4) else listOf(5, 1, 2, 3, 4)
+        }
         // key(page)：页面身份按 Tab 下标固定。可见集合变化（如关闭/恢复首页）时，
         // 未变化页面的组合槽位与 pageOffset/pageAlpha 动画状态不会被错位复用而闪现。
         visiblePages.forEach { page ->

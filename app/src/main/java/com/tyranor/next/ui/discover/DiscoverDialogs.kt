@@ -18,8 +18,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.tyranor.next.BuildConfig
 import com.tyranor.next.R
-import com.tyranor.next.core.catalog.CatalogGame
+import com.tyranor.next.core.pkg.GalPkgInboxScanner
 import com.tyranor.next.theme.PageSecondaryTextColor
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppSearchField
@@ -37,9 +38,37 @@ internal fun DiscoverDialogsHost(
 ) {
     val context = LocalContext.current
 
-    state.selectedDetailGame?.let { detail ->
-        CatalogDetailDialog(
-            game = detail,
+    if (state.filterSheetVisible) {
+        DiscoverFilterSheet(
+            games = state.games,
+            dictionaries = state.dictionaries,
+            initialFilter = state.filter,
+            sort = state.sort,
+            searchQuery = state.searchQuery,
+            onApply = viewModel::applyFilter,
+            onDismiss = viewModel::closeFilterSheet,
+        )
+    }
+
+    if (state.sortSheetVisible) {
+        DiscoverSortSheet(
+            current = state.sort,
+            onSelect = viewModel::onSortSelected,
+            onDismiss = viewModel::closeSortSheet,
+        )
+    }
+
+    state.selectedDetailGame?.let { detailGame ->
+        val installed = GalPkgInboxScanner.sanitizeFolderName(detailGame.id) in state.installedFolders
+        DiscoverDetailSheet(
+            game = detailGame,
+            detail = state.selectedDetail,
+            detailLoading = state.detailLoading,
+            isInstalled = installed,
+            baseUrl = state.effectiveBaseUrl,
+            dictionaries = state.dictionaries,
+            onOpenInstalled = onOpenInstalledGames,
+            onApplyChipFilter = viewModel::applyChipFilterFromDetail,
             onDismiss = viewModel::closeDetail,
         )
     }
@@ -230,98 +259,13 @@ internal fun DiscoverDialogsHost(
         )
     }
 
-    if (state.sourceDialogVisible) {
+    if (BuildConfig.DEBUG && state.sourceDialogVisible) {
         SourceBaseUrlDialog(
             initialUrl = state.overrideBaseUrl,
             onSave = viewModel::saveSourceBaseUrl,
             onDismiss = viewModel::closeSourceDialog,
         )
     }
-}
-
-@Composable
-private fun CatalogDetailDialog(
-    game: CatalogGame,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val guideTip = stringResource(R.string.discover_detail_guide_tip)
-    val quarkLink = game.links.firstOrNull { it.provider.equals("quark", ignoreCase = true) }
-    val baiduLink = game.links.firstOrNull { it.provider.equals("baidu", ignoreCase = true) }
-
-    val actions = buildList {
-        if (quarkLink != null) {
-            val active = quarkLink.isActive
-            add(
-                DialogActionButton(
-                    text = if (active) stringResource(R.string.discover_btn_quark) else stringResource(R.string.discover_link_invalid),
-                    role = DialogActionRole.Primary,
-                    enabled = active,
-                    closeBeforeClick = false,
-                    onClick = {
-                        AppNotice.makeText(
-                            context,
-                            guideTip,
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        openExternalDriveLink(context, quarkLink.url, quarkLink.code.takeIf { it.isNotBlank() })
-                    },
-                ),
-            )
-        }
-        if (baiduLink != null) {
-            val active = baiduLink.isActive
-            add(
-                DialogActionButton(
-                    text = if (active) stringResource(R.string.discover_btn_baidu) else stringResource(R.string.discover_link_invalid),
-                    role = DialogActionRole.Secondary,
-                    enabled = active,
-                    closeBeforeClick = false,
-                    onClick = {
-                        openExternalDriveLink(context, baiduLink.url, baiduLink.code.takeIf { it.isNotBlank() })
-                    },
-                ),
-            )
-        }
-        add(
-            DialogActionButton(
-                text = stringResource(R.string.common_close),
-                role = DialogActionRole.Cancel,
-                closeBeforeClick = true,
-                onClick = onDismiss,
-            ),
-        )
-    }
-
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = game.title, style = MaterialTheme.typography.titleMedium)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(
-                        R.string.discover_detail_engine_size,
-                        game.engine,
-                        game.size.ifBlank { ByteFormats.formatBinarySize(game.sizeBytes) },
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                if (game.tagline.isNotBlank()) {
-                    Text(text = game.tagline, style = MaterialTheme.typography.bodyMedium)
-                }
-                Text(
-                    text = stringResource(R.string.discover_detail_guide_tip),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PageSecondaryTextColor,
-                )
-            }
-        },
-        textScrollEnabled = true,
-        actions = actions,
-    )
 }
 
 @Composable
@@ -386,7 +330,7 @@ private fun SourceBaseUrlDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = stringResource(R.string.discover_source_dialog_hint),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = PageSecondaryTextColor,
                 )
                 AppSearchField(

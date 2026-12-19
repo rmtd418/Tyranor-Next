@@ -23,7 +23,7 @@ internal object CatalogCoverCache {
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val READ_TIMEOUT_MS = 8000
     private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
-    private const val MAX_DISK_FILES = 128
+    private const val MAX_DISK_FILES = 512
 
     private val memoryCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)

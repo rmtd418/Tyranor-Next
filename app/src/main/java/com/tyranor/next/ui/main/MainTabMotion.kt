@@ -34,6 +34,7 @@ internal fun rememberMainTabMotion(
   transition: Transition<Int>,
   pageCount: Int,
   onboarding: Boolean = false,
+  displayOrder: List<Int> = (0 until pageCount).toList(),
 ): List<MainTabMotion> =
   (0 until pageCount).map { page ->
     // 保留 Transition 的时钟；引导和普通档仍使用主界面原来的时长。
@@ -41,9 +42,11 @@ internal fun rememberMainTabMotion(
       transitionSpec = { if (MotionMode.enhanced) TabPageMotion.slide else tween(durationMillis = if (onboarding) 80 else 200) },
       label = "mainTabOffset$page",
     ) { activePage ->
+      val pageSlot = displayOrder.indexOf(page).let { if (it >= 0) it else page }
+      val activeSlot = displayOrder.indexOf(activePage).let { if (it >= 0) it else activePage }
       when {
-        page < activePage -> -1f
-        page > activePage -> 1f
+        pageSlot < activeSlot -> -1f
+        pageSlot > activeSlot -> 1f
         else -> 0f
       }
     }
